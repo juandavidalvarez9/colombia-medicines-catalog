@@ -10,6 +10,7 @@ from colombia_medicines_catalog import (
     __version__,
     clean,
     download,
+    normalize,
     source,
     source_contract,
 )
@@ -101,6 +102,29 @@ def build_parser() -> argparse.ArgumentParser:
         default=clean.DEFAULT_DEST,
         help=f"folder to write the clean data in (default: {clean.DEFAULT_DEST})",
     )
+
+    normalize_parser = commands.add_parser(
+        "normalize",
+        help="split the clean data into one table per entity",
+        description=(
+            "Split the newest clean copy of the four CUM datasets into tables: "
+            "registrations, presentations, holders, composition, routes, ATC "
+            "codes and roles. Checks that the tables rebuild every clean row, "
+            "and writes nothing when the data does not fit the model."
+        ),
+    )
+    normalize_parser.add_argument(
+        "--clean",
+        type=Path,
+        default=normalize.DEFAULT_SOURCE,
+        help=f"folder of the clean data (default: {normalize.DEFAULT_SOURCE})",
+    )
+    normalize_parser.add_argument(
+        "--dest",
+        type=Path,
+        default=normalize.DEFAULT_DEST,
+        help=f"folder to write the tables in (default: {normalize.DEFAULT_DEST})",
+    )
     return parser
 
 
@@ -123,6 +147,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _check_copy(args.dest)
     if args.command == "clean":
         return _clean(args.raw, args.dest)
+    if args.command == "normalize":
+        return _normalize(args.clean, args.dest)
     return _run(args.source, args.dest)
 
 
@@ -249,6 +275,38 @@ def _clean(raw: Path, dest: Path) -> int:
         print(f"{failed} of {total} datasets could not be cleaned.")
         return 1
     print(f"All {total} datasets cleaned.")
+    return 0
+
+
+def _normalize(clean_dir: Path, dest: Path) -> int:
+    try:
+        report = normalize.normalize(clean_dir, dest)
+    except normalize.NormalizeError as error:
+        print("The clean data does not fit the table model:")
+        for problem in error.problems:
+            print(f"  - {problem}")
+        return 1
+    print(f"Snapshot {report.snapshot} written to {report.folder}")
+    for name, rows in report.tables.items():
+        print(f"  {name}  {rows} rows")
+    for dataset in source.DATASETS:
+        print(
+            f"  {dataset.id}  {dataset.status}  "
+            f"{report.registrations[dataset.id]} registrations, "
+            f"{report.presentations[dataset.id]} presentations"
+        )
+    print(f"{report.rows_clean} clean rows rebuilt exactly from the tables.")
+    several = report.presentations_with_several_holders
+    if several:
+        print(
+            f"{several} {'presentation has' if several == 1 else 'presentations have'} "
+            "more than one holder name; the tables keep the names, not which row "
+            "carried each."
+        )
+    shared = report.registrations_in_several_datasets
+    if shared:
+        verb = "registration appears" if shared == 1 else "registrations appear"
+        print(f"{shared} {verb} in more than one dataset.")
     return 0
 
 

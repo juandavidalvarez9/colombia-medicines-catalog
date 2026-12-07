@@ -37,3 +37,15 @@ and versions follow [Semantic Versioning](https://semver.org/).
   it stands where a line break was; as the whole value it becomes empty. A
   quality report counts what each rule changed. A copy that breaks the
   contract is not cleaned. The "Source download" workflow runs it.
+- `colmed normalize` splits the newest clean copy of the four datasets into
+  seven Parquet tables: registrations (`registros`), presentations
+  (`presentaciones`), holders (`titulares`), composition (`composicion`),
+  routes (`vias`), ATC codes (`atc`) and roles (`roles`). Every key starts
+  with the dataset, so the four share the tables. Each run checks that
+  expediente equals expedientecum, that a registration or presentation never
+  has two values in its own columns, and that joining the tables back gives
+  exactly the clean rows; when a check fails it lists the problems and
+  writes nothing. When the source gives a presentation two holder names,
+  both are kept, but not which row carried each. The tables go to `data/normalized/<date>/`, named after
+  the newest source version, with a `snapshot.json`. The "Source download"
+  workflow runs it.
