@@ -1,0 +1,57 @@
+name: Source download
+
+# Downloads a full copy of the four CUM datasets from GitHub's servers, then
+# runs the same command again to show that a finished copy is checked and
+# reused, not downloaded twice. Like the source check, it is separate from CI:
+# when datos.gov.co is down, only this workflow fails.
+on:
+  # Run it by hand from the Actions tab.
+  workflow_dispatch:
+  # Run it on pull requests that change the download itself.
+  pull_request:
+    paths:
+      - ".github/workflows/source-download.yml"
+      - "src/colombia_medicines_catalog/download.py"
+
+permissions:
+  contents: read
+
+jobs:
+  download:
+    name: full copy from datos.gov.co
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Optional. Without it the requests share the anonymous limit.
+      SOCRATA_APP_TOKEN: ${{ secrets.SOCRATA_APP_TOKEN }}
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+
+      - name: Install the pinned dependencies
+        run: uv sync --locked
+
+      - name: Download every CUM dataset
+        run: uv run colmed download
+
+      - name: Run it again; nothing new should be downloaded
+        shell: bash
+        run: |
+          uv run colmed download | tee second-run.log
+          if grep -E '\([1-9][0-9]* downloaded' second-run.log; then
+            echo "::error::The second run downloaded pages again."
+            exit 1
+          fi
+
+      - name: Show what was saved
+        run: |
+          du -sh data/raw/*/*
+          jq -c '{dataset, version, updated_at, rows, pages: (.pages | length)}' \
+            data/raw/*/*/manifest.json
