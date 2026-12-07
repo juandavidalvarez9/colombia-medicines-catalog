@@ -163,16 +163,14 @@ def test_metadata_for_another_dataset_is_a_problem(socrata: FakeSocrata) -> None
     assert problems["vgr4-gemg"] == []
 
 
-def test_missing_key_column_is_a_problem(socrata: FakeSocrata) -> None:
+def test_column_that_breaks_the_contract_is_a_problem(socrata: FakeSocrata) -> None:
     metadata = json.loads((VIEWS / "vwwf-4ftk.json").read_text(encoding="utf-8"))
     columns = [c for c in metadata["columns"] if c["fieldName"] != "consecutivocum"]
     socrata.replace_metadata("vwwf-4ftk", {"columns": columns})
 
     problems = problems_by_dataset(socrata.url)
 
-    assert problems["vwwf-4ftk"] == [
-        "column 'consecutivocum' is missing from the metadata"
-    ]
+    assert problems["vwwf-4ftk"] == ["column 'consecutivocum' is missing"]
 
 
 def test_empty_first_page_is_a_problem(socrata: FakeSocrata) -> None:

@@ -11,6 +11,8 @@ on:
     paths:
       - ".github/workflows/source-check.yml"
       - "src/colombia_medicines_catalog/source.py"
+      - "src/colombia_medicines_catalog/source_contract.json"
+      - "src/colombia_medicines_catalog/source_contract.py"
 
 permissions:
   contents: read

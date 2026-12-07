@@ -1,215 +1,40 @@
 """The full download: every page, kept as sent, resumable, and checked.
 
-The tests run against a small HTTP server on this machine. It pages through
-synthetic rows the way datos.gov.co does, and each test can script failures
-for a given request: an HTTP error, a rate limit, a cut connection or a slow
-answer. Only the "Source download" workflow talks to datos.gov.co itself.
+The tests run against the fake datos.gov.co in fake_socrata.py. Only the
+"Source download" workflow talks to datos.gov.co itself.
 """
 
 import hashlib
 import json
-import threading
-import time
 from collections.abc import Iterator
-from dataclasses import dataclass, field
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
 from colombia_medicines_catalog import download as download_module
 from colombia_medicines_catalog import source
 from colombia_medicines_catalog.cli import main
-from colombia_medicines_catalog.download import download
-from colombia_medicines_catalog.source import Dataset, SourceError, TemporaryError
+from colombia_medicines_catalog.source import SourceError, TemporaryError
 
-DATASET = Dataset("abcd-1234", "vigentes")
-PAGE_ROWS = 5
-
-
-def make_rows(count: int) -> list[dict[str, str]]:
-    """Rows shaped like the CUM: a null field is left out, not sent empty."""
-    rows = []
-    for n in range(1, count + 1):
-        row = {
-            "expedientecum": str(1000 + n),
-            "consecutivocum": "1",
-            "producto": f"ACETAMINOFÉN {n} MG",
-            "fechavencimiento": "01/01/3000",
-        }
-        if n % 4 == 0:
-            del row["fechavencimiento"]
-        rows.append(row)
-    return rows
-
-
-ROWS = make_rows(23)
-
-
-@dataclass
-class Fault:
-    """What the server does instead of answering one request normally."""
-
-    status: int = 0
-    retry_after: str | None = None
-    cut: bool = False
-    delay: float = 0.0
-
-
-@dataclass
-class FakeSocrata:
-    """A local stand-in for datos.gov.co that records every request."""
-
-    url: str = ""
-    rows: list[dict[str, str]] = field(default_factory=lambda: list(ROWS))
-    # Each metadata request takes the next version; the last one repeats.
-    versions: list[int] = field(default_factory=lambda: [1794831203])
-    count: int | None = None
-    count_body: bytes | None = None
-    page_body: bytes | None = None
-    metadata_id: str | None = None
-    metadata_body: bytes | None = None
-    # (kind, offset) -> faults used up one per request, in order.
-    # kind is "metadata", "count" or "page"; offset is None except for pages.
-    faults: dict[tuple[str, int | None], list[Fault]] = field(default_factory=dict)
-    requests: list[tuple[str, int | None, dict[str, str], dict[str, str]]] = field(
-        default_factory=list
-    )
-
-    def page_bytes(self, offset: int, limit: int = PAGE_ROWS) -> bytes:
-        rows = self.rows[offset : offset + limit]
-        return json.dumps(rows, ensure_ascii=False).encode()
-
-    def requested(self, kind: str) -> list[int | None]:
-        return [offset for k, offset, _, _ in self.requests if k == kind]
+from .fake_socrata import (
+    DATASET,
+    PAGE_ROWS,
+    ROWS,
+    FakeSocrata,
+    Fault,
+    Run,
+    all_rows,
+    make_rows,
+    page_files,
+    run,
+    serve,
+)
 
 
 @pytest.fixture
 def socrata() -> Iterator[FakeSocrata]:
-    state = FakeSocrata()
-
-    class Handler(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:
-            parts = urlsplit(self.path)
-            query = {key: values[0] for key, values in parse_qs(parts.query).items()}
-            kind, dataset_id, offset = route(parts.path, query)
-            state.requests.append((kind, offset, query, dict(self.headers)))
-
-            queued = state.faults.get((kind, offset), [])
-            fault = queued.pop(0) if queued else Fault()
-            time.sleep(fault.delay)
-            if fault.status:
-                self.answer(fault.status, b'{"error": true}', fault.retry_after)
-                return
-
-            body = answer_body(kind, dataset_id, offset, query)
-            if fault.cut:
-                self.answer(200, body, cut=True)
-            else:
-                self.answer(200, body)
-
-        def answer(
-            self,
-            status: int,
-            body: bytes,
-            retry_after: str | None = None,
-            cut: bool = False,
-        ) -> None:
-            try:
-                self.send_response(status)
-                self.send_header("Content-Type", "application/json;charset=utf-8")
-                self.send_header("Content-Length", str(len(body)))
-                if retry_after is not None:
-                    self.send_header("Retry-After", retry_after)
-                self.end_headers()
-                # A cut connection: the server promised the whole body but
-                # closes the connection halfway through it.
-                self.wfile.write(body[: len(body) // 2] if cut else body)
-                if cut:
-                    self.close_connection = True
-            except (BrokenPipeError, ConnectionResetError):
-                pass  # the client gave up, as the timeout test intends
-
-        def log_message(self, *args: object) -> None:
-            pass
-
-    def route(path: str, query: dict[str, str]) -> tuple[str, str, int | None]:
-        dataset_id = path.rsplit("/", 1)[-1].removesuffix(".json")
-        if path.startswith("/api/views/"):
-            return "metadata", dataset_id, None
-        if query.get("$select") == "count(*)":
-            return "count", dataset_id, None
-        return "page", dataset_id, int(query.get("$offset", "0"))
-
-    def answer_body(
-        kind: str, dataset_id: str, offset: int | None, query: dict[str, str]
-    ) -> bytes:
-        if kind == "metadata" and state.metadata_body is not None:
-            return state.metadata_body
-        if kind == "metadata":
-            version = (
-                state.versions.pop(0) if len(state.versions) > 1 else state.versions[0]
-            )
-            return json.dumps(
-                {
-                    "id": state.metadata_id or dataset_id,
-                    "name": "CUM",
-                    "rowsUpdatedAt": version,
-                    "columns": [],
-                }
-            ).encode()
-        if kind == "count":
-            if state.count_body is not None:
-                return state.count_body
-            count = len(state.rows) if state.count is None else state.count
-            return json.dumps([{"count": str(count)}]).encode()
-        if state.page_body is not None:
-            return state.page_body
-        assert offset is not None
-        return state.page_bytes(offset, int(query["$limit"]))
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    # A short poll interval makes shutdown() return quickly.
-    thread = threading.Thread(
-        target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
-    )
-    thread.start()
-    state.url = f"http://127.0.0.1:{server.server_address[1]}"
-    yield state
-    server.shutdown()
-    server.server_close()
-
-
-@dataclass
-class Run:
-    sleeps: list[float] = field(default_factory=list)
-    log: list[str] = field(default_factory=list)
-
-
-def run(
-    socrata: FakeSocrata, dest: Path, run_log: Run | None = None, **options: object
-) -> download_module.DownloadReport:
-    record = run_log or Run()
-    settings: dict[str, object] = {
-        "base_url": socrata.url,
-        "page_rows": PAGE_ROWS,
-        "sleep": record.sleeps.append,
-        "log": record.log.append,
-    }
-    settings.update(options)
-    return download(DATASET, dest, **settings)  # type: ignore[arg-type]
-
-
-def page_files(folder: Path) -> list[str]:
-    return sorted(path.name for path in folder.glob("page-*.json"))
-
-
-def all_rows(folder: Path) -> list[dict[str, str]]:
-    rows: list[dict[str, str]] = []
-    for name in page_files(folder):
-        rows += json.loads((folder / name).read_bytes())
-    return rows
+    with serve() as fake:
+        yield fake
 
 
 # The happy path ------------------------------------------------------------
@@ -229,8 +54,15 @@ def test_download_keeps_every_page_as_sent_and_rows_add_up_to_the_count(
         sent = socrata.page_bytes(n * PAGE_ROWS)
         assert (folder / f"page-{n:05d}.json").read_bytes() == sent
     assert all_rows(folder) == ROWS
+    metadata = (folder / "metadata.json").read_bytes()
+    assert metadata == socrata.metadata_bytes(DATASET.id, 1794831203)
 
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["metadata"] == {
+        "file": "metadata.json",
+        "bytes": len(metadata),
+        "sha256": hashlib.sha256(metadata).hexdigest(),
+    }
     assert manifest["dataset"] == DATASET.id
     assert manifest["status"] == "vigentes"
     assert manifest["version"] == 1794831203
@@ -475,6 +307,29 @@ def test_finished_copy_that_was_changed_is_refused_and_left_alone(
     assert edited.read_bytes() == b"[]"
 
 
+def test_finished_copy_with_edited_metadata_is_refused(
+    socrata: FakeSocrata, tmp_path: Path
+) -> None:
+    report = run(socrata, tmp_path)
+    (report.folder / "metadata.json").write_bytes(b"{}")
+
+    with pytest.raises(SourceError, match=r"metadata\.json no longer matches"):
+        run(socrata, tmp_path)
+
+
+def test_finished_copy_made_before_metadata_was_saved_is_refused(
+    socrata: FakeSocrata, tmp_path: Path
+) -> None:
+    report = run(socrata, tmp_path)
+    manifest_path = report.folder / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    del manifest["metadata"]
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(SourceError, match="made before the metadata was saved"):
+        run(socrata, tmp_path)
+
+
 def test_finished_copy_with_a_missing_page_is_refused(
     socrata: FakeSocrata, tmp_path: Path
 ) -> None:
@@ -571,7 +426,14 @@ def test_metadata_without_a_usable_version_is_refused(
 
 
 @pytest.mark.parametrize(
-    "body", [b'{"count": "23"}', b"[]", b'[{"count": "many"}]', b'[{"total": 23}]']
+    "body",
+    [
+        b"<html>busy</html>",
+        b'{"count": "23"}',
+        b"[]",
+        b'[{"count": "many"}]',
+        b'[{"total": 23}]',
+    ],
 )
 def test_count_with_an_unexpected_shape_is_refused(
     socrata: FakeSocrata, tmp_path: Path, body: bytes
@@ -586,6 +448,7 @@ def test_count_with_an_unexpected_shape_is_refused(
     ("body", "problem"),
     [
         (b'{"rows": []}', "is not a list of rows"),
+        (b"[1, 2, 3, 4, 5]", "is not a list of rows"),
         # A JSON string as long as the page: only the shape check stops it.
         (b'"abcde"', "is not a list of rows"),
         (b"not json", "is not valid JSON"),
