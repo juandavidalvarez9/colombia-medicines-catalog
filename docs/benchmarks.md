@@ -8,8 +8,8 @@ This file is written by `uv run poe bench`, from the raw copy that
 | 1x | 427,645 | 369.8 MB |
 | 10x | 4,276,450 | 3,755.0 MB |
 
-10 times the rows took 8.4 times the time. The largest peak memory of a stage went from
-1,797.9 MB to 12,874.1 MB.
+10 times the rows took 8.7 times the time. The largest peak memory of a stage went from
+1,781.2 MB to 12,900.4 MB.
 
 ## Time
 
@@ -17,20 +17,20 @@ Median of 3 runs per stage.
 
 | Stage | 1x | 10x | 10x / 1x |
 | --- | --- | --- | --- |
-| clean | 8.92 s | 64.98 s | 7.3 |
-| normalize | 5.71 s | 52.40 s | 9.2 |
-| export | 8.35 s | 73.46 s | 8.8 |
-| search | 1.02 s | 10.82 s | 10.7 |
-| total | 23.99 s | 201.66 s | 8.4 |
+| clean | 8.98 s | 69.93 s | 7.8 |
+| normalize | 5.84 s | 57.09 s | 9.8 |
+| export | 7.83 s | 68.17 s | 8.7 |
+| search | 1.07 s | 11.63 s | 10.9 |
+| total | 23.72 s | 206.83 s | 8.7 |
 
 ## Peak memory
 
 | Stage | 1x | 10x | 10x / 1x |
 | --- | --- | --- | --- |
-| clean | 462.2 MB | 3,071.2 MB | 6.6 |
-| normalize | 1,580.9 MB | 12,874.1 MB | 8.1 |
-| export | 1,797.9 MB | 12,675.3 MB | 7.1 |
-| search | 425.1 MB | 3,006.1 MB | 7.1 |
+| clean | 483.0 MB | 3,224.4 MB | 6.7 |
+| normalize | 1,565.2 MB | 12,900.4 MB | 8.2 |
+| export | 1,781.2 MB | 12,661.2 MB | 7.1 |
+| search | 422.8 MB | 3,000.3 MB | 7.1 |
 
 ## What each stage does
 
