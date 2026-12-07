@@ -23,6 +23,17 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - A source contract, in `source_contract.json`, records for each dataset the
   29 columns with the type datos.gov.co declares for each, and the version
   and row count last accepted. `colmed check-copy` checks the newest
-  downloaded copy against it, without the network: unchanged files, the
-  same columns and types, no other fields in the rows, and a row count
-  within 10% of the accepted one. The "Source download" workflow runs it.
+  downloaded copy against it, without the network: unchanged files, a
+  manifest whose row count matches the pages, the same columns and types,
+  no other fields in the rows, and a row count within 10% of the accepted
+  one. The "Source download" workflow runs it.
+- `colmed clean` cleans the newest copy of each dataset into Parquet, keeping
+  every row. Dates are read with the type the contract declares (text month
+  first, or ISO) and come out as dates. A fill value (before 1901 or after
+  2199, such as 3000-01-01) becomes empty, and every empty date has a note
+  that says why: empty in the source, fill value, or unreadable. Issue dates
+  of 1999-01-01 and activation dates of 2006-11-10 are kept with the note
+  "possible migration date". "SIN DATO" inside a text becomes a space, since
+  it stands where a line break was; as the whole value it becomes empty. A
+  quality report counts what each rule changed. A copy that breaks the
+  contract is not cleaned. The "Source download" workflow runs it.

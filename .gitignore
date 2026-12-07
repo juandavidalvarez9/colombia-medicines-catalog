@@ -19,5 +19,6 @@ htmlcov/
 # Output of the sample pipeline
 out/
 
-# Downloaded copies of the source data
-data/
+# Downloaded and cleaned copies of the source data. Anchored to the root:
+# a bare `data/` would also hide test fixtures under tests/data.
+/data/

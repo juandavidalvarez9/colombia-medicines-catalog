@@ -6,7 +6,13 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from colombia_medicines_catalog import __version__, download, source, source_contract
+from colombia_medicines_catalog import (
+    __version__,
+    clean,
+    download,
+    source,
+    source_contract,
+)
 from colombia_medicines_catalog.contract import ContractError
 from colombia_medicines_catalog.pipeline import EXAMPLE_CONTRACT, run
 
@@ -72,6 +78,29 @@ def build_parser() -> argparse.ArgumentParser:
         default=download.DEFAULT_DEST,
         help=f"folder the copy was saved in (default: {download.DEFAULT_DEST})",
     )
+
+    clean_parser = commands.add_parser(
+        "clean",
+        help="clean the downloaded copy: dates, fill values and SIN DATO",
+        description=(
+            "Clean the newest finished copy of each CUM dataset: read the "
+            "dates, empty the fill values with a note that says why, and "
+            "remove SIN DATO. Writes a Parquet file and a quality report per "
+            "dataset. A copy that breaks the source contract is not cleaned."
+        ),
+    )
+    clean_parser.add_argument(
+        "--raw",
+        type=Path,
+        default=download.DEFAULT_DEST,
+        help=f"folder the copy was saved in (default: {download.DEFAULT_DEST})",
+    )
+    clean_parser.add_argument(
+        "--dest",
+        type=Path,
+        default=clean.DEFAULT_DEST,
+        help=f"folder to write the clean data in (default: {clean.DEFAULT_DEST})",
+    )
     return parser
 
 
@@ -92,6 +121,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _download(args.dest)
     if args.command == "check-copy":
         return _check_copy(args.dest)
+    if args.command == "clean":
+        return _clean(args.raw, args.dest)
     return _run(args.source, args.dest)
 
 
@@ -183,6 +214,41 @@ def _check_copy(dest: Path) -> int:
         print(f"{failed} of {total} copies break the source contract.")
         return 1
     print(f"All {total} copies meet the source contract.")
+    return 0
+
+
+def _clean(raw: Path, dest: Path) -> int:
+    contract = source_contract.load_contract()
+    failed = 0
+    for dataset in source.DATASETS:
+        label = f"{dataset.id}  {dataset.status}"
+        folder = download.latest_copy(raw, dataset.id)
+        if folder is None:
+            failed += 1
+            print(f"{label}  PROBLEM")
+            missing = raw / dataset.id
+            print(f"  - no finished copy in {missing}; run `colmed download` first")
+            continue
+        try:
+            report = clean.clean_copy(folder, dataset.id, contract, dest)
+        except clean.CleanError as error:
+            failed += 1
+            print(f"{label}  PROBLEM")
+            print(f"  - {error}")
+            continue
+        updated_on = report.updated_at.date()
+        print(
+            f"{label}  version of {updated_on}  {report.rows_in} rows in, "
+            f"{report.rows_out} rows out  {report.output.parent}"
+        )
+        for column, rule, rows in report.quality:
+            print(f"  {column}: {rule}  {rows}")
+
+    total = len(source.DATASETS)
+    if failed:
+        print(f"{failed} of {total} datasets could not be cleaned.")
+        return 1
+    print(f"All {total} datasets cleaned.")
     return 0
 
 
