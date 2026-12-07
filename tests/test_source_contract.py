@@ -281,6 +281,20 @@ def test_copy_is_checked_against_its_own_saved_metadata(
     ]
 
 
+def test_copy_whose_manifest_miscounts_its_rows_is_reported(
+    socrata: FakeSocrata, tmp_path: Path, contract: SourceContract
+) -> None:
+    folder = make_copy(socrata, tmp_path)
+    manifest_path = folder / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["rows"] = 24  # the pages hold 23
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    assert problems_of(folder, small_contract(contract)) == [
+        "the pages hold 23 rows, but manifest.json says 24"
+    ]
+
+
 def test_copy_that_was_edited_is_reported(
     socrata: FakeSocrata, tmp_path: Path, contract: SourceContract
 ) -> None:

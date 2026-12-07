@@ -2,16 +2,18 @@ name: Source download
 
 # Downloads a full copy of the four CUM datasets from GitHub's servers, then
 # runs the same command again to show that a finished copy is checked and
-# reused, not downloaded twice, and checks the copy against the source
-# contract. Like the source check, it is separate from CI: when datos.gov.co
-# is down, only this workflow fails.
+# reused, not downloaded twice, checks the copy against the source contract,
+# and cleans it. Like the source check, it is separate from CI: when
+# datos.gov.co is down, only this workflow fails.
 on:
   # Run it by hand from the Actions tab.
   workflow_dispatch:
-  # Run it on pull requests that change the download or the contract.
+  # Run it on pull requests that change the download, the contract or the
+  # cleaning.
   pull_request:
     paths:
       - ".github/workflows/source-download.yml"
+      - "src/colombia_medicines_catalog/clean.py"
       - "src/colombia_medicines_catalog/download.py"
       - "src/colombia_medicines_catalog/source_contract.json"
       - "src/colombia_medicines_catalog/source_contract.py"
@@ -56,8 +58,11 @@ jobs:
       - name: Check the copy against the source contract
         run: uv run colmed check-copy
 
+      - name: Clean the copy and report what each rule changed
+        run: uv run colmed clean
+
       - name: Show what was saved
         run: |
-          du -sh data/raw/*/*
+          du -sh data/raw/*/* data/clean/*/*
           jq -c '{dataset, version, updated_at, rows, pages: (.pages | length)}' \
             data/raw/*/*/manifest.json

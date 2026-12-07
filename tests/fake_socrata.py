@@ -63,6 +63,8 @@ class FakeSocrata:
 
     url: str = ""
     rows: list[dict[str, str]] = field(default_factory=lambda: list(ROWS))
+    # Rows for particular datasets, by id; the others get `rows`.
+    rows_for: dict[str, list[dict[str, str]]] = field(default_factory=dict)
     # Each metadata request takes the next version; the last one repeats.
     versions: list[int] = field(default_factory=lambda: [1794831203])
     count: int | None = None
@@ -92,8 +94,13 @@ class FakeSocrata:
             metadata["columns"] = self.columns
         return json.dumps(metadata, ensure_ascii=False).encode()
 
-    def page_bytes(self, offset: int, limit: int = PAGE_ROWS) -> bytes:
-        rows = self.rows[offset : offset + limit]
+    def rows_of(self, dataset_id: str) -> list[dict[str, str]]:
+        return self.rows_for.get(dataset_id, self.rows)
+
+    def page_bytes(
+        self, offset: int, limit: int = PAGE_ROWS, dataset_id: str = ""
+    ) -> bytes:
+        rows = self.rows_of(dataset_id)[offset : offset + limit]
         return json.dumps(rows, ensure_ascii=False).encode()
 
     def requested(self, kind: str) -> list[int | None]:
@@ -171,12 +178,13 @@ def serve() -> Iterator[FakeSocrata]:
         if kind == "count":
             if state.count_body is not None:
                 return state.count_body
-            count = len(state.rows) if state.count is None else state.count
+            rows = state.rows_of(dataset_id)
+            count = len(rows) if state.count is None else state.count
             return json.dumps([{"count": str(count)}]).encode()
         if state.page_body is not None:
             return state.page_body
         assert offset is not None
-        return state.page_bytes(offset, int(query["$limit"]))
+        return state.page_bytes(offset, int(query["$limit"]), dataset_id)
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     # A short poll interval makes shutdown() return quickly.

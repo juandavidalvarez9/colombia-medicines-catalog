@@ -40,7 +40,7 @@ import json
 import math
 import shutil
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -251,17 +251,24 @@ def check_copy(folder: Path, dataset_id: str, contract: SourceContract) -> CopyC
     except SourceError as error:
         return CopyCheck(folder, version, 0, (str(error),))
     metadata = json.loads((folder / METADATA).read_bytes())
-    pages = manifest["pages"]
-    rows = (
-        row
-        for page in pages
-        for row in json.loads((folder / page["file"]).read_bytes())
-    )
-    problems = (
-        contract.column_problems(dataset_id, metadata)
-        + contract.field_problems(dataset_id, rows)
-        + contract.row_problems(dataset_id, manifest["rows"])
-    )
+    # The pages are counted as they are read: the manifest itself has no
+    # checksum, so its row count is checked against the rows that are there.
+    counted = 0
+
+    def rows() -> Iterator[dict[str, object]]:
+        nonlocal counted
+        for page in manifest["pages"]:
+            for row in json.loads((folder / page["file"]).read_bytes()):
+                counted += 1
+                yield row
+
+    problems = contract.column_problems(dataset_id, metadata)
+    problems += contract.field_problems(dataset_id, rows())
+    if counted != manifest["rows"]:
+        problems.append(
+            f"the pages hold {counted} rows, but {MANIFEST} says {manifest['rows']}"
+        )
+    problems += contract.row_problems(dataset_id, manifest["rows"])
     return CopyCheck(folder, version, manifest["rows"], tuple(problems))
 
 
