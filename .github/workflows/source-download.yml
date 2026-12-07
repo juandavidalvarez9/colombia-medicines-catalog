@@ -3,9 +3,10 @@ name: Source download
 # Downloads a full copy of the four CUM datasets from GitHub's servers, then
 # runs the same command again to show that a finished copy is checked and
 # reused, not downloaded twice, checks the copy against the source contract,
-# cleans it, splits the clean rows into tables, and writes and checks the
-# release files. Like the source check, it is separate from CI: when
-# datos.gov.co is down, only this workflow fails.
+# cleans it, splits the clean rows into tables, writes and checks the
+# release files, and compares the snapshot with itself, which must show no
+# changes. Like the source check, it is separate from CI: when datos.gov.co
+# is down, only this workflow fails.
 on:
   # Run it by hand from the Actions tab.
   workflow_dispatch:
@@ -16,6 +17,7 @@ on:
       - ".github/workflows/source-download.yml"
       - "src/colombia_medicines_catalog/clean.py"
       - "docs/data-card.md"
+      - "src/colombia_medicines_catalog/changes.py"
       - "src/colombia_medicines_catalog/download.py"
       - "src/colombia_medicines_catalog/export.py"
       - "src/colombia_medicines_catalog/normalize.py"
@@ -72,6 +74,18 @@ jobs:
         run: uv run colmed export
 
       - name: Check the release again, as someone who downloads it would
+        run: uv run colmed check-release data/release/*
+
+      # The only snapshot there is serves as its own previous one: every change
+      # found would be a false one.
+      - name: Compare the snapshot with itself, which must show no changes
+        shell: bash
+        run: |
+          uv run colmed export --previous "$(ls -d data/normalized/*/ | tail -n 1)" \
+            | tee export.log
+          grep -q "^No changes since " export.log
+
+      - name: Check the release that holds the empty changes table
         run: uv run colmed check-release data/release/*
 
       - name: Show what was saved

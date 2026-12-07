@@ -34,7 +34,8 @@ This is a summary, not legal advice: the license text is the reference.
 | `cum.duckdb` | The seven tables in one DuckDB database |
 | `<table>.parquet` | One Parquet file per table |
 | `<table>.csv` | One CSV file per table |
-| `manifest.json` | Snapshot date, source versions, license, tables with their columns and row counts, and every file with its size and SHA-256 |
+| `cambios.parquet`, `cambios.csv` | What changed since the previous snapshot; also in `cum.duckdb`. Absent from a release without a previous snapshot |
+| `manifest.json` | Snapshot date, previous snapshot date (`previous`), source versions, license, tables with their columns and row counts, and every file with its size and SHA-256 |
 | `SHA256SUMS` | The checksums in the format `sha256sum -c` reads |
 | `DATA_CARD.md` | This card |
 
@@ -183,6 +184,35 @@ One row per company role in a presentation.
 | `nombrerol` | VARCHAR | Company name |
 | `tiporol` | VARCHAR | What the company does, such as `FABRICANTE` or `IMPORTADOR` |
 
+### `cambios`
+
+One row per change since the previous snapshot, named in `previous` in
+`manifest.json`.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `tabla` | VARCHAR | Table the change is in |
+| `expediente` | VARCHAR | File number of the registration |
+| `consecutivocum` | VARCHAR | Number of the presentation; empty for `registros` |
+| `cambio` | VARCHAR | `alta` (it appears), `baja` (it disappears) or `modificacion` (it changed) |
+| `columna` | VARCHAR | For a `modificacion` in `registros` or `presentaciones`, the column that changed; empty otherwise |
+| `antes` | VARCHAR | Value before, as text; for a list, the whole list as a JSON array of its items |
+| `despues` | VARCHAR | Value after, written the same way |
+
+How to read it:
+
+- A registration is recognised by `expediente` and a presentation by
+  `expediente` + `consecutivocum`, whatever dataset they are in. A
+  registration that moves from vigentes to vencidos is a `modificacion` of
+  `source_dataset` and of `estadoregistro`, not a `baja` and an `alta`.
+- `registros` and `presentaciones` have `alta`, `baja` and one
+  `modificacion` row per changed column. The lists (`titulares`,
+  `composicion`, `vias`, `atc`, `roles`) have one `modificacion` row per
+  presentation, present in both snapshots, whose list changed. The lists of
+  a presentation that appears or disappears are not repeated here.
+- Dates are written as `2031-01-01`. The `_note` columns are not compared:
+  a note that changes while its date does not is not a change of the data.
+
 ## Dates and their notes
 
 Dates are written as `2021-10-27`. Next to each date, a `_note` column says
@@ -251,4 +281,5 @@ uv run colmed export
 ```
 
 `colmed export` writes the release to `data/release/<snapshot date>/` and
-checks it before keeping it.
+checks it before keeping it. `colmed export --previous <folder>`, given the
+previous release or normalized snapshot, also writes `cambios`.

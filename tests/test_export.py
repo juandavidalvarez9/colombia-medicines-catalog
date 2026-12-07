@@ -31,7 +31,7 @@ from colombia_medicines_catalog.export import (
 from colombia_medicines_catalog.normalize import TABLES, normalize
 from colombia_medicines_catalog.source import DATASETS
 
-from .catalog_data import build_clean, build_normalized, source_rows
+from .catalog_data import build_clean, build_normalized, card_columns, source_rows
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_CARD = ROOT / "docs" / "data-card.md"
@@ -279,17 +279,9 @@ def test_data_card_ships_with_the_release(release: Path) -> None:
 def test_data_card_describes_every_column_with_its_type(release: Path) -> None:
     card = DATA_CARD.read_text(encoding="utf-8")
     for table in manifest_of(release)["tables"]:
-        section = re.search(
-            rf"^### `{table['name']}`\n(.*?)(?=^#)", card, re.MULTILINE | re.DOTALL
-        )
-        assert section, f"the card has no section for {table['name']}"
-        rows = re.findall(
-            r"^\| `([a-z_]+)` \| ([A-Z]+) \| (.+?) \|$", section.group(1), re.MULTILINE
-        )
-        assert [(name, kind) for name, kind, _meaning in rows] == [
+        assert card_columns(card, table["name"]) == [
             (column["name"], column["type"]) for column in table["columns"]
         ]
-        assert all(meaning.strip() for _name, _kind, meaning in rows)
 
 
 # Checking a release -------------------------------------------------------------

@@ -9,6 +9,7 @@ full-data run showed the model must handle.
 
 import dataclasses
 import json
+import re
 from pathlib import Path
 
 from colombia_medicines_catalog import download as download_module
@@ -55,3 +56,18 @@ def build_clean(base: Path, rows: dict[str, Rows], version: int = 1794831203) ->
 def build_normalized(base: Path) -> Path:
     """The folder of a normalized snapshot made of `source_rows()`."""
     return normalize(build_clean(base, source_rows()), base / "normalized").folder
+
+
+def card_columns(card: str, table: str) -> list[tuple[str, str]]:
+    """The (column, type) rows the data card lists for `table`.
+
+    Fails when the card has no section for the table, or a column without a
+    meaning.
+    """
+    section = re.search(rf"^### `{table}`\n(.*?)(?=^#)", card, re.MULTILINE | re.DOTALL)
+    assert section, f"the card has no section for {table}"
+    rows = re.findall(
+        r"^\| `([a-z_]+)` \| ([A-Z]+) \| (.+?) \|$", section.group(1), re.MULTILINE
+    )
+    assert all(meaning.strip() for _name, _kind, meaning in rows)
+    return [(name, kind) for name, kind, _meaning in rows]
