@@ -9,9 +9,6 @@ and versions follow [Semantic Versioning](https://semver.org/).
 ### Added
 
 - Project started from the data product template.
-
-### Fixed
-
-- The test of relative links now skips folders that tools create, such as
-  `.pytest_cache`, `out` and `dist`. Copied from the template
-  ([data-product-template#9](https://github.com/juandavidalvarez9/data-product-template/pull/9)).
+- `colmed check-source` reads the metadata and a first page of each of the
+  four CUM datasets on datos.gov.co, and reports what looks wrong. The
+  "Source check" workflow runs it from GitHub's servers.
