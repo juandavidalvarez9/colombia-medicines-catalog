@@ -51,3 +51,16 @@ and versions follow [Semantic Versioning](https://semver.org/).
   which row carried each. The tables go to `data/normalized/<date>/`, named after
   the newest source version, with a `snapshot.json`. The "Source download"
   workflow runs it.
+- `colmed export` writes the newest normalized snapshot as a release in
+  `data/release/<date>/`: one DuckDB database (`cum.duckdb`, readable from
+  DuckDB 1.0), a Parquet and a CSV file per table, the data card, a
+  `manifest.json` with the snapshot, source versions, license, tables,
+  columns, row counts and every file's SHA-256, and a `SHA256SUMS`. It
+  checks the release before keeping it, and keeps nothing when the check
+  fails. `colmed check-release <folder>` runs the same check on a release
+  you downloaded: checksums, row counts, and the same rows in all three
+  formats. The "Source download" workflow runs both.
+- The data card (`docs/data-card.md`, shipped in every release) describes
+  the release: source, license and attribution, files, how the tables fit
+  together, every column with its type and meaning, the date notes, how to
+  read each format, and known problems.

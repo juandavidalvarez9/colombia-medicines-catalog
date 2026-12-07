@@ -10,6 +10,7 @@ from colombia_medicines_catalog import (
     __version__,
     clean,
     download,
+    export,
     normalize,
     source,
     source_contract,
@@ -125,6 +126,48 @@ def build_parser() -> argparse.ArgumentParser:
         default=normalize.DEFAULT_DEST,
         help=f"folder to write the tables in (default: {normalize.DEFAULT_DEST})",
     )
+
+    export_parser = commands.add_parser(
+        "export",
+        help="write the newest snapshot as DuckDB, Parquet and CSV",
+        description=(
+            "Write the newest normalized snapshot as a release: one DuckDB "
+            "database, a Parquet and a CSV file per table, the data card, and a "
+            "manifest with every file's SHA-256. Checks the release before "
+            "keeping it, and keeps nothing when the check fails."
+        ),
+    )
+    export_parser.add_argument(
+        "--normalized",
+        type=Path,
+        default=export.DEFAULT_SOURCE,
+        help=f"folder of the normalized tables (default: {export.DEFAULT_SOURCE})",
+    )
+    export_parser.add_argument(
+        "--dest",
+        type=Path,
+        default=export.DEFAULT_DEST,
+        help=f"folder to write the release in (default: {export.DEFAULT_DEST})",
+    )
+    export_parser.add_argument(
+        "--card",
+        type=Path,
+        default=export.DEFAULT_CARD,
+        help=f"data card to ship with the release (default: {export.DEFAULT_CARD})",
+    )
+
+    check_release_parser = commands.add_parser(
+        "check-release",
+        help="check a release folder against its manifest",
+        description=(
+            "Check that every file of a release matches its size and SHA-256 in "
+            "manifest.json, that each table has the same rows in DuckDB, Parquet "
+            "and CSV, and that SHA256SUMS agrees with the manifest."
+        ),
+    )
+    check_release_parser.add_argument(
+        "folder", type=Path, help="release folder, such as data/release/2026-11-16"
+    )
     return parser
 
 
@@ -149,6 +192,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _clean(args.raw, args.dest)
     if args.command == "normalize":
         return _normalize(args.clean, args.dest)
+    if args.command == "export":
+        return _export(args.normalized, args.dest, args.card)
+    if args.command == "check-release":
+        return _check_release(args.folder)
     return _run(args.source, args.dest)
 
 
@@ -307,6 +354,37 @@ def _normalize(clean_dir: Path, dest: Path) -> int:
     if shared:
         verb = "registration appears" if shared == 1 else "registrations appear"
         print(f"{shared} {verb} in more than one dataset.")
+    return 0
+
+
+RELEASE_OK = (
+    "Every file matches manifest.json, and the three formats hold the same rows."
+)
+
+
+def _export(normalized_dir: Path, dest: Path, card: Path) -> int:
+    try:
+        report = export.export_release(normalized_dir, dest, card)
+    except export.ExportError as error:
+        print("The release could not be written:")
+        for problem in error.problems:
+            print(f"  - {problem}")
+        return 1
+    print(f"Release {report.snapshot} written to {report.folder}")
+    for name, size in report.files.items():
+        print(f"  {name}  {size:,} bytes")
+    print(RELEASE_OK)
+    return 0
+
+
+def _check_release(folder: Path) -> int:
+    problems = export.check_release(folder)
+    if problems:
+        print("The release does not match its manifest:")
+        for problem in problems:
+            print(f"  - {problem}")
+        return 1
+    print(RELEASE_OK)
     return 0
 
 
