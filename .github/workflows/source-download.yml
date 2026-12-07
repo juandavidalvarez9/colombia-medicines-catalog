@@ -4,9 +4,9 @@ name: Source download
 # runs the same command again to show that a finished copy is checked and
 # reused, not downloaded twice, checks the copy against the source contract,
 # cleans it, splits the clean rows into tables, writes and checks the
-# release files, and compares the snapshot with itself, which must show no
-# changes. Like the source check, it is separate from CI: when datos.gov.co
-# is down, only this workflow fails.
+# release files, compares the snapshot with itself, which must show no
+# changes, and searches the release. Like the source check, it is separate
+# from CI: when datos.gov.co is down, only this workflow fails.
 on:
   # Run it by hand from the Actions tab.
   workflow_dispatch:
@@ -21,6 +21,7 @@ on:
       - "src/colombia_medicines_catalog/download.py"
       - "src/colombia_medicines_catalog/export.py"
       - "src/colombia_medicines_catalog/normalize.py"
+      - "src/colombia_medicines_catalog/search.py"
       - "src/colombia_medicines_catalog/source_contract.json"
       - "src/colombia_medicines_catalog/source_contract.py"
 
@@ -87,6 +88,13 @@ jobs:
 
       - name: Check the release that holds the empty changes table
         run: uv run colmed check-release data/release/*
+
+      - name: Search the release, with and without accents
+        shell: bash
+        run: |
+          uv run colmed search acetaminofén 500 --limit 3 | tee search.log
+          grep -q "^[0-9]* presentations match " search.log
+          grep -q "ACETAMINOFEN" search.log
 
       - name: Show what was saved
         run: |
