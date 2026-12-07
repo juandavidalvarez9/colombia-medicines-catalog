@@ -6,8 +6,11 @@ GitHub release:
 - `cum.duckdb`: the seven tables in one database;
 - `<table>.parquet` and `<table>.csv`: one file per table;
 - `DATA_CARD.md`: the data card, copied from the project;
-- `manifest.json`: snapshot, source versions, license, every table with its
-  columns and rows, and every file with its size and SHA-256;
+- `cambios.parquet` and `cambios.csv`, also in the database, when a previous
+  snapshot is given: what changed since then (see `changes`);
+- `manifest.json`: snapshot, previous snapshot, source versions, license,
+  every table with its columns and rows, and every file with its size and
+  SHA-256;
 - `SHA256SUMS`: the same checksums, in the format `sha256sum -c` reads.
 
 Export writes to a `.partial` folder and checks it with `check_release`
@@ -20,13 +23,13 @@ import hashlib
 import json
 import re
 import shutil
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import duckdb
 
-from colombia_medicines_catalog import __version__, normalize, source
+from colombia_medicines_catalog import __version__, changes, normalize, source
 from colombia_medicines_catalog.contract import quote_name, quote_text
 
 DEFAULT_SOURCE = normalize.DEFAULT_DEST
@@ -63,19 +66,27 @@ class ExportError(Exception):
 
 @dataclass(frozen=True)
 class ExportReport:
-    """What the export wrote: rows per table and bytes per data file."""
+    """What the export wrote: rows per table, bytes per data file, and the
+    changes per table and kind since the previous snapshot, if one was given.
+    """
 
     snapshot: str
     folder: Path
     tables: dict[str, int]
     files: dict[str, int]
+    previous: str | None = None
+    changes: dict[str, dict[str, int]] = field(default_factory=dict)
 
 
-def export_release(normalized_dir: Path, dest: Path, card: Path) -> ExportReport:
+def export_release(
+    normalized_dir: Path, dest: Path, card: Path, previous: Path | None = None
+) -> ExportReport:
     """Write the newest normalized snapshot to `dest/<snapshot>/` and check it.
 
-    Raises `ExportError`, and keeps nothing, when there is no snapshot or no
-    data card, or when the written files fail `check_release`.
+    With `previous`, a normalized snapshot or a release folder, the release
+    also lists what changed since then. Raises `ExportError`, and keeps
+    nothing, when there is no snapshot or no data card, when the snapshots
+    cannot be compared, or when the written files fail `check_release`.
     """
     snapshot_folder = latest_snapshot(normalized_dir)
     problems = []
@@ -89,15 +100,18 @@ def export_release(normalized_dir: Path, dest: Path, card: Path) -> ExportReport
         raise ExportError(tuple(problems))
 
     info = json.loads((snapshot_folder / normalize.SNAPSHOT).read_text("utf-8"))
+    previous_date = None
+    if previous is not None:
+        previous_date = _check_previous(previous, snapshot_folder, info["snapshot"])
     folder = dest / info["snapshot"]
     partial = folder.with_name(folder.name + ".partial")
     if partial.exists():
         shutil.rmtree(partial)
     partial.mkdir(parents=True)
 
-    tables = _write_tables(snapshot_folder, partial)
+    tables, summary = _write_tables(snapshot_folder, partial, previous)
     shutil.copyfile(card, partial / CARD)
-    manifest = _manifest(info, tables, partial)
+    manifest = _manifest(info, previous_date, tables, partial)
     _write_manifest(partial, manifest)
     problems = list(check_release(partial))
     if problems:
@@ -112,6 +126,8 @@ def export_release(normalized_dir: Path, dest: Path, card: Path) -> ExportReport
         folder=folder,
         tables={table["name"]: table["rows"] for table in tables},
         files={entry["name"]: entry["bytes"] for entry in manifest["files"]},
+        previous=previous_date,
+        changes=summary,
     )
 
 
@@ -124,6 +140,25 @@ def latest_snapshot(normalized_dir: Path) -> Path | None:
         and (folder / normalize.SNAPSHOT).is_file()
     ]
     return max(found, key=lambda folder: folder.name, default=None)
+
+
+def _check_previous(previous: Path, snapshot_folder: Path, snapshot: str) -> str:
+    """The date of the previous snapshot, once it is known to be comparable."""
+    for name in (normalize.SNAPSHOT, MANIFEST):
+        if (previous / name).is_file():
+            date: str = json.loads((previous / name).read_text("utf-8"))["snapshot"]
+            break
+    else:
+        raise ExportError((f"no {normalize.SNAPSHOT} or {MANIFEST} in {previous}",))
+    if date > snapshot:
+        raise ExportError(
+            (f"the previous snapshot ({date}) is newer than the new one ({snapshot})",)
+        )
+    with duckdb.connect() as connection:
+        problems = changes.problems(connection, previous, snapshot_folder)
+    if problems:
+        raise ExportError(tuple(problems))
+    return date
 
 
 def check_release(folder: Path) -> tuple[str, ...]:
@@ -164,9 +199,16 @@ def check_release(folder: Path) -> tuple[str, ...]:
     return tuple(problems)
 
 
-def _write_tables(snapshot_folder: Path, partial: Path) -> list[dict[str, Any]]:
-    """Write the database, then each table's Parquet and CSV from it."""
+def _write_tables(
+    snapshot_folder: Path, partial: Path, previous: Path | None
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, int]]]:
+    """Write the database, then each table's Parquet and CSV from it.
+
+    Returns the tables for the manifest and, with a previous snapshot, the
+    changes per table and kind.
+    """
     tables = []
+    summary: dict[str, dict[str, int]] = {}
     with duckdb.connect() as connection:
         database = quote_text(str(partial / DATABASE))
         _run(
@@ -180,31 +222,53 @@ def _write_tables(snapshot_folder: Path, partial: Path) -> list[dict[str, Any]]:
                 (column, kind)
                 for column, kind, *_ in _run(connection, f"DESCRIBE FROM {parquet}")
             ]
-            definition = ", ".join(f"{quote_name(c)} {k}" for c, k in columns)
-            _run(connection, f"CREATE TABLE {name} ({definition})")
-            _run(connection, f"INSERT INTO {name} FROM {parquet}")
-            parquet_file = quote_text(str(partial / f"{name}.parquet"))
-            csv_file = quote_text(str(partial / f"{name}.csv"))
-            _run(
-                connection,
-                f"COPY {name} TO {parquet_file} (FORMAT parquet, COMPRESSION zstd)",
-            )
-            _run(connection, f"COPY {name} TO {csv_file} (FORMAT csv, HEADER)")
             tables.append(
-                {
-                    "name": name,
-                    "key": list(key),
-                    "rows": _count(connection, f"SELECT count(*) FROM {name}"),
-                    "columns": [{"name": c, "type": k} for c, k in columns],
-                }
+                _store(connection, partial, name, key, columns, f"FROM {parquet}")
             )
+        if previous is not None:
+            columns = [(column, "VARCHAR") for column in changes.COLUMNS]
+            query = changes.query(previous, snapshot_folder)
+            tables.append(
+                _store(connection, partial, changes.TABLE, (), columns, query)
+            )
+            summary = changes.summary(connection)
         _run(connection, "USE memory")
         _run(connection, "DETACH cum")
-    return tables
+    return tables, summary
+
+
+def _store(
+    connection: duckdb.DuckDBPyConnection,
+    partial: Path,
+    name: str,
+    key: tuple[str, ...],
+    columns: list[tuple[str, str]],
+    rows: str,
+) -> dict[str, Any]:
+    """Create one table in the database from `rows`, then write its files."""
+    definition = ", ".join(f"{quote_name(c)} {k}" for c, k in columns)
+    _run(connection, f"CREATE TABLE {name} ({definition})")
+    _run(connection, f"INSERT INTO {name} {rows}")
+    parquet_file = quote_text(str(partial / f"{name}.parquet"))
+    csv_file = quote_text(str(partial / f"{name}.csv"))
+    _run(
+        connection,
+        f"COPY {name} TO {parquet_file} (FORMAT parquet, COMPRESSION zstd)",
+    )
+    _run(connection, f"COPY {name} TO {csv_file} (FORMAT csv, HEADER)")
+    return {
+        "name": name,
+        "key": list(key),
+        "rows": _count(connection, f"SELECT count(*) FROM {name}"),
+        "columns": [{"name": c, "type": k} for c, k in columns],
+    }
 
 
 def _manifest(
-    info: dict[str, Any], tables: list[dict[str, Any]], partial: Path
+    info: dict[str, Any],
+    previous: str | None,
+    tables: list[dict[str, Any]],
+    partial: Path,
 ) -> dict[str, Any]:
     files = [_file(partial, DATABASE, "duckdb")]
     for table in tables:
@@ -214,6 +278,7 @@ def _manifest(
     files.append(_file(partial, CARD, "markdown"))
     return {
         "snapshot": info["snapshot"],
+        "previous": previous,
         "generator": {"name": "colombia-medicines-catalog", "version": __version__},
         "license": LICENSE,
         "attribution": ATTRIBUTION,

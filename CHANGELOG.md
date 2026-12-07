@@ -60,6 +60,18 @@ and versions follow [Semantic Versioning](https://semver.org/).
   fails. `colmed check-release <folder>` runs the same check on a release
   you downloaded: checksums, row counts, and the same rows in all three
   formats. The "Source download" workflow runs both.
+- `colmed export --previous <folder>` compares the snapshot with a previous
+  one, a normalized snapshot or a release, and adds a `cambios` table to the
+  release: an `alta` or `baja` for each registration and presentation that
+  appears or disappears, a `modificacion` for each changed column, and one
+  for each presentation whose list (holders, composition, routes, ATC codes,
+  roles) changed, with the list before and after as JSON. A registration is
+  recognised by its expediente, so moving from vigentes to vencidos is a
+  change, not a baja and an alta. It stops before writing anything when the
+  previous snapshot is newer, lacks a table, has other columns, or either
+  snapshot has two rows for one registration or presentation. The "Source
+  download" workflow compares the full snapshot with itself and fails on any
+  change.
 - The data card (`docs/data-card.md`, shipped in every release) describes
   the release: source, license and attribution, files, how the tables fit
   together, every column with its type and meaning, the date notes, how to
