@@ -7,10 +7,14 @@ of four lists (its active ingredients, routes, ATC codes and roles), and the
 other columns belong either to the registration or to the presentation. So
 the clean rows split into seven tables:
 
-- `registros`: one row per registration (source_dataset, expediente);
-- `presentaciones`: one row per presentation, with the product name, which
-  belongs to the presentation (one registration can cover several
-  strengths);
+- `registros`: one row per registration (source_dataset, expediente), with
+  expedientecum, the number in the CUM code. It usually equals expediente;
+  in a few registrations of otros estados and vencidos, expediente has extra
+  digits. Both are kept as published;
+- `presentaciones`: one row per presentation, with the product name and the
+  registration number (registrosanitario). Both belong to the presentation:
+  one registration can cover several strengths, and in vencidos one writes
+  its number differently in each presentation;
 - `composicion`, `vias`, `atc`, `roles`: the four lists, per presentation.
   A list is kept per presentation, not per registration, because in some
   registrations it differs between presentations;
@@ -23,10 +27,10 @@ Every key starts with `source_dataset`, so the four datasets can share the
 tables without clashing. Column names are the source's.
 
 The normalization checks its own assumptions on every run and writes
-nothing when one fails: expediente equals expedientecum, a registration or
-presentation never has two values in its own columns, and joining the tables
-back gives exactly the clean rows (holder pairing aside). The monthly run
-must stop, not guess, when INVIMA changes how the table is built.
+nothing when one fails: a registration or presentation never has two values
+in its own columns, and joining the tables back gives exactly the clean rows
+(holder pairing aside). The monthly run must stop, not guess, when INVIMA
+changes how the table is built.
 """
 
 import datetime
@@ -52,7 +56,7 @@ TABLES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "registros": (
         REGISTRATION,
         (
-            "registrosanitario",
+            "expedientecum",
             "fechaexpedicion",
             "fechaexpedicion_note",
             "fechavencimiento",
@@ -67,6 +71,7 @@ TABLES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         PRESENTATION,
         (
             "producto",
+            "registrosanitario",
             "cantidadcum",
             "descripcioncomercial",
             "estadocum",
@@ -90,10 +95,8 @@ TABLES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
 }
 # Tables with one row per key: their columns must not vary within a key.
 ENTITIES = {"registros": "registration", "presentaciones": "presentation"}
-# Joined back with the others, these rebuild the clean rows.
+# Joined back, these rebuild the clean rows (all but the holder pairing).
 REBUILT_FROM = ("presentaciones", "registros", "composicion", "vias", "atc", "roles")
-# In the clean rows but not in the tables: equal to expediente, checked.
-DROPPED = ("expedientecum",)
 
 
 class NormalizeError(Exception):
@@ -154,8 +157,7 @@ def normalize(clean_dir: Path, dest: Path) -> NormalizeReport:
             f"CREATE TABLE flat AS SELECT * FROM "
             f"read_parquet([{parquet}], union_by_name = true)",
         )
-        problems = _mismatched_keys(connection)
-        problems += _conflicts(connection)
+        problems = _conflicts(connection)
         for name, (key, columns) in TABLES.items():
             listed = ", ".join(quote_name(c) for c in (*key, *columns))
             _run(
@@ -205,19 +207,6 @@ def latest_clean(clean_dir: Path, dataset_id: str) -> Path | None:
     return max(found, key=lambda path: int(path.parent.name), default=None)
 
 
-def _mismatched_keys(connection: duckdb.DuckDBPyConnection) -> list[str]:
-    rows = _run(
-        connection,
-        "SELECT source_dataset, count(*) FROM flat "
-        "WHERE expedientecum IS DISTINCT FROM expediente GROUP BY ALL ORDER BY ALL",
-    )
-    return [
-        f"{_n(number, 'row')} of {dataset_id} "
-        f"{'has' if number == 1 else 'have'} expedientecum different from expediente"
-        for dataset_id, number in rows
-    ]
-
-
 def _conflicts(connection: duckdb.DuckDBPyConnection) -> list[str]:
     """Columns that take more than one value within a registration or presentation."""
     problems = []
@@ -262,7 +251,7 @@ def _round_trip(connection: duckdb.DuckDBPyConnection) -> tuple[int, list[str]]:
         for (name,) in _run(
             connection, "SELECT column_name FROM (DESCRIBE flat) ORDER BY ALL"
         )
-        if name not in (*DROPPED, "titular")
+        if name != "titular"
     ]
     selected = ", ".join(columns)
     _run(connection, f"CREATE TABLE rebuilt AS SELECT {selected} FROM ({rebuilt})")

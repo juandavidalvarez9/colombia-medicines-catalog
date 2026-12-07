@@ -3,8 +3,10 @@
 The vigentes rows are every row of five real registrations
 (tests/data/socrata/normalize_cases.json), each picked for one shape the
 model must handle. The other three datasets use the recorded cases of the
-cleaning tests. Copies are made with the real download and cleaned with the
-real cleaning, so the tables come from the same path as in production.
+cleaning tests, plus two real registrations from vencidos and otros estados
+that the full-data run showed the model must handle. Copies are made with
+the real download and cleaned with the real cleaning, so the tables come
+from the same path as in production.
 """
 
 import dataclasses
@@ -39,7 +41,7 @@ Rows = list[dict[str, str]]
 
 def source_rows() -> dict[str, Rows]:
     rows: dict[str, Rows] = {"i7cb-raxc": [dict(row) for row in VIGENTES["rows"]]}
-    for case in CASES.values():
+    for case in [*CASES.values(), *VIGENTES["other_datasets"]]:
         if case["dataset"] != "i7cb-raxc":
             rows.setdefault(case["dataset"], []).extend(dict(r) for r in case["rows"])
     return rows
@@ -84,13 +86,13 @@ def test_normalize_writes_one_table_per_entity(clean_dir: Path, tmp_path: Path) 
 
     assert report.folder == tmp_path / "normalized" / "2026-11-16"
     assert report.tables == {
-        "registros": 9,
-        "presentaciones": 15,
-        "titulares": 16,
-        "composicion": 17,
-        "vias": 31,
-        "atc": 19,
-        "roles": 21,
+        "registros": 11,
+        "presentaciones": 23,
+        "titulares": 24,
+        "composicion": 25,
+        "vias": 39,
+        "atc": 27,
+        "roles": 31,
     }
     for name in TABLES:
         rows = fetch(f"SELECT count(*) FROM {table(report.folder, name)}")
@@ -111,14 +113,14 @@ def test_counts_registrations_and_presentations_per_dataset(
     assert report.registrations == {
         "i7cb-raxc": 5,
         "vgr4-gemg": 1,
-        "vwwf-4ftk": 2,
-        "spzp-dfuc": 1,
+        "vwwf-4ftk": 3,
+        "spzp-dfuc": 2,
     }
     assert report.presentations == {
         "i7cb-raxc": 11,
         "vgr4-gemg": 1,
-        "vwwf-4ftk": 2,
-        "spzp-dfuc": 1,
+        "vwwf-4ftk": 4,
+        "spzp-dfuc": 7,
     }
 
 
@@ -128,13 +130,13 @@ def test_registration_columns_are_kept_once_per_registration(
     folder = normalize(clean_dir, tmp_path / "normalized").folder
 
     assert fetch(
-        "SELECT source_dataset, registrosanitario, estadoregistro, concentracion, "
+        "SELECT source_dataset, expedientecum, estadoregistro, concentracion, "
         f"formafarmaceutica, modalidad FROM {table(folder, 'registros')} "
         "WHERE expediente = '20193113'"
     ) == [
         (
             "i7cb-raxc",
-            "INVIMA 2021M-0020448",
+            "20193113",
             "Vigente",
             "A",
             "TABLETA CUBIERTA CON PELICULA",
@@ -149,7 +151,41 @@ def test_registration_columns_are_kept_once_per_registration(
         )
     ]
     assert "fechavencimiento_note" in columns
-    assert "producto" not in columns  # it belongs to the presentation
+    # Both belong to the presentation.
+    assert "producto" not in columns
+    assert "registrosanitario" not in columns
+
+
+def test_expedientecum_is_kept_when_it_differs_from_expediente(
+    clean_dir: Path, tmp_path: Path
+) -> None:
+    folder = normalize(clean_dir, tmp_path / "normalized").folder
+
+    # In a few registrations of otros estados and vencidos, expediente has
+    # digits that expedientecum, the number in the CUM code, does not.
+    assert fetch(
+        f"SELECT source_dataset, expediente, expedientecum FROM "
+        f"{table(folder, 'registros')} WHERE expedientecum <> expediente"
+    ) == [("spzp-dfuc", "1191980406", "19980406")]
+
+
+def test_registration_number_is_kept_per_presentation(
+    clean_dir: Path, tmp_path: Path
+) -> None:
+    folder = normalize(clean_dir, tmp_path / "normalized").folder
+
+    # A vencidos registration writes its number two ways, one per presentation;
+    # both spellings are kept as published.
+    assert fetch(
+        "SELECT expediente, consecutivocum, registrosanitario "
+        f"FROM {table(folder, 'presentaciones')} "
+        "WHERE expediente IN ('1980607', '20193113') ORDER BY ALL"
+    ) == [
+        ("1980607", "1", "M-008476 R1"),
+        ("1980607", "2", "INVIMA M-008476-R1"),
+        ("20193113", "1", "INVIMA 2021M-0020448"),
+        ("20193113", "2", "INVIMA 2021M-0020448"),
+    ]
 
 
 def test_product_name_and_composition_belong_to_the_presentation(
@@ -238,7 +274,7 @@ def test_tables_rebuild_every_clean_row(clean_dir: Path, tmp_path: Path) -> None
     columns = [
         row[0]
         for row in fetch(f"SELECT column_name FROM (DESCRIBE SELECT * FROM {clean})")
-        if row[0] not in ("titular", "expedientecum")
+        if row[0] != "titular"
     ]
     selected = ", ".join(columns)
     missing = fetch(
@@ -250,7 +286,7 @@ def test_tables_rebuild_every_clean_row(clean_dir: Path, tmp_path: Path) -> None
         f"EXCEPT ALL SELECT {selected} FROM {clean})"
     )
     assert (missing, extra) == ([(0,)], [(0,)])
-    assert report.rows_clean == 59
+    assert report.rows_clean == 69
 
 
 def test_reads_the_newest_clean_copy_and_names_the_snapshot_after_it(
@@ -289,7 +325,7 @@ def test_registration_in_two_datasets_is_counted(tmp_path: Path) -> None:
     report = normalize(build_clean(tmp_path, rows), tmp_path / "normalized")
 
     assert report.registrations_in_several_datasets == 1
-    assert report.registrations["vwwf-4ftk"] == 3
+    assert report.registrations["vwwf-4ftk"] == 4
 
 
 # What stops the normalization ------------------------------------------------
@@ -307,11 +343,15 @@ Change = Callable[[dict[str, Rows]], object]
         ),
         (
             lambda rows: rows["i7cb-raxc"][0].update(registrosanitario="INVIMA X"),
-            "registrosanitario differs within 1 registration of i7cb-raxc",
+            "registrosanitario differs within 1 presentation of i7cb-raxc",
         ),
         (
             lambda rows: rows["i7cb-raxc"][0].update(expedientecum="1"),
-            "1 row of i7cb-raxc has expedientecum different from expediente",
+            "expedientecum differs within 1 registration of i7cb-raxc",
+        ),
+        (
+            lambda rows: rows["i7cb-raxc"][0].update(estadoregistro="Vencido"),
+            "estadoregistro differs within 1 registration of i7cb-raxc",
         ),
         (
             # Socrata leaves out null fields: a null next to a value is a conflict.
@@ -385,10 +425,10 @@ def test_cli_normalize_reports_the_tables_and_exits_0(
 
     out = capsys.readouterr().out.splitlines()
     assert out[0] == f"Snapshot 2026-11-16 written to {dest / '2026-11-16'}"
-    assert "  registros  9 rows" in out
-    assert "  roles  21 rows" in out
+    assert "  registros  11 rows" in out
+    assert "  roles  31 rows" in out
     assert "  i7cb-raxc  vigentes  5 registrations, 11 presentations" in out
-    assert "59 clean rows rebuilt exactly from the tables." in out
+    assert "69 clean rows rebuilt exactly from the tables." in out
     assert (
         "1 presentation has more than one holder name; the tables keep the names, "
         "not which row carried each." in out
@@ -420,7 +460,7 @@ def test_cli_normalize_lists_problems_and_exits_1(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     rows = source_rows()
-    rows["i7cb-raxc"][0]["registrosanitario"] = "INVIMA X"
+    rows["i7cb-raxc"][0]["estadoregistro"] = "Vencido"
     clean = build_clean(tmp_path, rows)
 
     code = main(["normalize", "--clean", str(clean), "--dest", str(tmp_path / "n")])
@@ -428,7 +468,7 @@ def test_cli_normalize_lists_problems_and_exits_1(
     assert code == 1
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "The clean data does not fit the table model:"
-    assert "  - registrosanitario differs within 1 registration of i7cb-raxc" in out
+    assert "  - estadoregistro differs within 1 registration of i7cb-raxc" in out
 
 
 def test_cli_normalize_reads_and_writes_under_data_by_default(
