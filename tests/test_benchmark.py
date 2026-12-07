@@ -30,6 +30,7 @@ SCRIPT = ROOT / "scripts" / "benchmark.py"
 COMMITTED_REPORT = ROOT / "docs" / "benchmarks.md"
 STAGES = ["clean", "normalize", "export", "search"]
 SOURCE_ROWS = 69  # the rows of the test raw copy, in the four datasets
+MEGABYTE = 1024 * 1024
 
 
 def run_benchmark(*args: str, output: Path) -> subprocess.CompletedProcess[str]:
@@ -271,6 +272,31 @@ def test_scaled_copy_fits_the_table_model(raw: Path, tmp_path: Path) -> None:
         "spzp-dfuc": 4,
     }
     assert report.registrations_in_several_datasets == 0
+
+
+PRINT_PEAK = """\
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("benchmark_script", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+print(module.peak_memory_bytes())
+"""
+
+
+def test_peak_memory_leaves_out_the_process_that_started_the_stage() -> None:
+    """A stage runs in a new process; the peak of the process that started it
+    must not count. On Linux the peak in getrusage survives the start of a new
+    program, so a child would report the parent's peak as its own."""
+    ballast = b"x" * (400 * MEGABYTE)  # raise this process's peak above 400 MB
+    child = subprocess.run(
+        [sys.executable, "-c", PRINT_PEAK, str(SCRIPT)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    del ballast
+
+    assert int(child.stdout) < 300 * MEGABYTE
 
 
 def test_time_comes_from_the_clock(

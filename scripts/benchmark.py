@@ -335,14 +335,33 @@ if sys.platform == "win32":
     def memory_installed() -> str:
         return ""
 
+elif sys.platform == "linux":
+
+    def peak_memory_bytes() -> int:
+        """Return the most memory this process has held, as Linux reports it.
+
+        VmHWM counts only this program. The peak in getrusage survives the
+        start of a new program, so a stage would report the peak of the
+        process that started it.
+        """
+        status = Path("/proc/self/status").read_text(encoding="utf-8")
+        line = next(line for line in status.splitlines() if line.startswith("VmHWM:"))
+        return int(line.split()[1]) * 1024  # in kilobytes
+
+    def memory_installed() -> str:
+        """The machine's memory, as `, 16.0 GB of memory`."""
+        total = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+        return f", {total / 1024**3:.1f} GB of memory"
+
 else:
     import resource
 
     def peak_memory_bytes() -> int:
-        """Return the most memory this process has held, as the system reports it."""
-        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-        # Linux reports kilobytes; macOS reports bytes.
-        return peak if sys.platform == "darwin" else peak * 1024
+        """Return the most memory this process has held, as macOS reports it.
+
+        Not checked by the tests in CI, which run on Linux and Windows only.
+        """
+        return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss  # in bytes
 
     def memory_installed() -> str:
         """The machine's memory, as `, 16.0 GB of memory`, where it can be read."""
