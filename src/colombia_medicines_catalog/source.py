@@ -2,7 +2,8 @@
 
 `check_source` makes a quick check that every dataset can be read: it asks
 for its metadata and for a first page of five rows, and reports what looks
-wrong. It downloads nothing else: the full download is in `download`.
+wrong, including any column that breaks the source contract. It downloads
+nothing else: the full download is in `download`.
 
 The data is published under Creative Commons Attribution-ShareAlike 4.0 by
 INVIMA (Instituto Nacional de Vigilancia de Medicamentos y Alimentos).
@@ -17,7 +18,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from urllib.parse import urlencode
 
-from colombia_medicines_catalog import __version__
+from colombia_medicines_catalog import __version__, source_contract
+from colombia_medicines_catalog.source_contract import SourceContract
 
 BASE_URL = "https://www.datos.gov.co"
 SAMPLE_ROWS = 5
@@ -81,6 +83,7 @@ def check_source(
     token: str | None = None,
     timeout: float = TIMEOUT_SECONDS,
     datasets: Sequence[Dataset] = DATASETS,
+    contract: SourceContract | None = None,
 ) -> list[DatasetCheck]:
     """Check every dataset and return one result per dataset, in order.
 
@@ -88,10 +91,11 @@ def check_source(
     that cannot be read does not hide the state of the others.
     """
     base = base_url or BASE_URL
+    rules = contract or source_contract.load_contract()
     checks = []
     for dataset in datasets:
         try:
-            checks.append(_check_dataset(dataset, base, token, timeout))
+            checks.append(_check_dataset(dataset, base, token, timeout, rules))
         except SourceError as error:
             checks.append(DatasetCheck(dataset=dataset, problems=(str(error),)))
     return checks
@@ -148,7 +152,11 @@ def _seconds(retry_after: str | None) -> float | None:
 
 
 def _check_dataset(
-    dataset: Dataset, base: str, token: str | None, timeout: float
+    dataset: Dataset,
+    base: str,
+    token: str | None,
+    timeout: float,
+    contract: SourceContract,
 ) -> DatasetCheck:
     metadata_url = f"{base}/api/views/{dataset.id}.json"
     metadata = fetch_json(metadata_url, token, timeout)
@@ -163,15 +171,10 @@ def _check_dataset(
     if not isinstance(rows, list):
         raise SourceError(f"{page_url} returned something other than a list of rows")
 
-    columns = {column.get("fieldName") for column in metadata["columns"]}
     problems = []
     if metadata.get("id") != dataset.id:
         problems.append(f"the metadata describes {metadata.get('id')!r}")
-    problems += [
-        f"column {name!r} is missing from the metadata"
-        for name in KEY_COLUMNS
-        if name not in columns
-    ]
+    problems += contract.column_problems(dataset.id, metadata)
     if not rows:
         problems.append("the first page has no rows")
     else:

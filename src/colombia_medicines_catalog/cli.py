@@ -6,7 +6,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from colombia_medicines_catalog import __version__, download, source
+from colombia_medicines_catalog import __version__, download, source, source_contract
 from colombia_medicines_catalog.contract import ContractError
 from colombia_medicines_catalog.pipeline import EXAMPLE_CONTRACT, run
 
@@ -55,6 +55,23 @@ def build_parser() -> argparse.ArgumentParser:
         default=download.DEFAULT_DEST,
         help=f"folder to save the copy in (default: {download.DEFAULT_DEST})",
     )
+
+    check_copy_parser = commands.add_parser(
+        "check-copy",
+        help="check the downloaded copy against the source contract",
+        description=(
+            "Check the newest finished copy of each CUM dataset against the "
+            "source contract: its files are unchanged, its columns and their "
+            "types are the expected ones, its rows have no other fields, and "
+            "its row count is within the allowed change. Needs no network."
+        ),
+    )
+    check_copy_parser.add_argument(
+        "--dest",
+        type=Path,
+        default=download.DEFAULT_DEST,
+        help=f"folder the copy was saved in (default: {download.DEFAULT_DEST})",
+    )
     return parser
 
 
@@ -73,6 +90,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _check_source()
     if args.command == "download":
         return _download(args.dest)
+    if args.command == "check-copy":
+        return _check_copy(args.dest)
     return _run(args.source, args.dest)
 
 
@@ -135,6 +154,35 @@ def _download(dest: Path) -> int:
         )
         return 1
     print(f"All {total} datasets downloaded.")
+    return 0
+
+
+def _check_copy(dest: Path) -> int:
+    contract = source_contract.load_contract()
+    failed = 0
+    for dataset in source.DATASETS:
+        label = f"{dataset.id}  {dataset.status}"
+        folder = download.latest_copy(dest, dataset.id)
+        if folder is None:
+            failed += 1
+            print(f"{label}  PROBLEM")
+            missing = dest / dataset.id
+            print(f"  - no finished copy in {missing}; run `colmed download` first")
+            continue
+        check = download.check_copy(folder, dataset.id, contract)
+        if not check.ok:
+            failed += 1
+            print(f"{label}  PROBLEM")
+            for problem in check.problems:
+                print(f"  - {problem}")
+            continue
+        print(f"{label}  version of {check.updated_at.date()}  {check.rows} rows  ok")
+
+    total = len(source.DATASETS)
+    if failed:
+        print(f"{failed} of {total} copies break the source contract.")
+        return 1
+    print(f"All {total} copies meet the source contract.")
     return 0
 
 
