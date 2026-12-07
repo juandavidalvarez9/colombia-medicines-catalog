@@ -72,6 +72,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
   snapshot has two rows for one registration or presentation. The "Source
   download" workflow compares the full snapshot with itself and fails on any
   change.
+- `colmed search WORDS...` finds the presentations whose product name,
+  registration number, CUM code, expediente, active ingredients, ATC codes,
+  holders or companies contain every word. Case and accents do not matter,
+  and the words are matched as written. Each result shows the CUM code,
+  product, package, ingredients, dosage form, statuses, holders and
+  registration number; valid registrations and active codes come first. It
+  reads the newest release in `data/release` or the one given with
+  `--release`, and shows 20 results unless `--limit` says otherwise.
 - The data card (`docs/data-card.md`, shipped in every release) describes
   the release: source, license and attribution, files, how the tables fit
   together, every column with its type and meaning, the date notes, how to

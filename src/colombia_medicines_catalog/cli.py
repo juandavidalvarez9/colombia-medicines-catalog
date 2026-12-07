@@ -12,6 +12,7 @@ from colombia_medicines_catalog import (
     download,
     export,
     normalize,
+    search,
     source,
     source_contract,
 )
@@ -177,7 +178,43 @@ def build_parser() -> argparse.ArgumentParser:
     check_release_parser.add_argument(
         "folder", type=Path, help="release folder, such as data/release/2026-11-16"
     )
+
+    search_parser = commands.add_parser(
+        "search",
+        help="find presentations by name, ingredient, code or company",
+        description=(
+            "Find the presentations whose product name, registration number, "
+            "CUM code, expediente, active ingredients, ATC codes, holders or "
+            "companies contain every word you give. Case and accents do not "
+            "matter. Valid registrations and active CUM codes come first."
+        ),
+    )
+    search_parser.add_argument(
+        "words", nargs="*", help="words to look for; every word must match"
+    )
+    search_parser.add_argument(
+        "--release",
+        type=Path,
+        default=None,
+        help=(
+            "release folder to search "
+            f"(default: the newest in {search.DEFAULT_RELEASES})"
+        ),
+    )
+    search_parser.add_argument(
+        "--limit",
+        type=_positive,
+        default=20,
+        help="most presentations to show (default: 20)",
+    )
     return parser
+
+
+def _positive(value: str) -> int:
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"must be 1 or more, not {number}")
+    return number
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -205,6 +242,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _export(args.normalized, args.dest, args.card, args.previous)
     if args.command == "check-release":
         return _check_release(args.folder)
+    if args.command == "search":
+        return _search(" ".join(args.words), args.release, args.limit)
     return _run(args.source, args.dest)
 
 
@@ -406,6 +445,37 @@ def _check_release(folder: Path) -> int:
             print(f"  - {problem}")
         return 1
     print(RELEASE_OK)
+    return 0
+
+
+def _search(text: str, release: Path | None, limit: int) -> int:
+    try:
+        result = search.search(release, text, limit)
+    except search.SearchError as error:
+        print("The search could not run:")
+        for problem in error.problems:
+            print(f"  - {problem}")
+        return 1
+    if not result.total:
+        print(f'No presentation matches "{text}".')
+        return 0
+    noun = "presentation matches" if result.total == 1 else "presentations match"
+    print(f'{result.total} {noun} "{text}":')
+    for match in result.matches:
+        print(f"{match.cum}  {match.producto}")
+        print(f"    {match.empaque or '-'}")
+        status = f"{match.estadoregistro}, {match.estadocum}"
+        details = (
+            match.principios,
+            match.forma,
+            status,
+            match.titulares,
+            match.registrosanitario,
+        )
+        print("    " + " | ".join(detail or "-" for detail in details))
+    shown = len(result.matches)
+    if result.total > shown:
+        print(f"Showing the first {shown} of {result.total}; use --limit to see more.")
     return 0
 
 
