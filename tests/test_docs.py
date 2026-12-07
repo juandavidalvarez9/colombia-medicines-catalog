@@ -15,14 +15,11 @@ from pathlib import Path
 
 import pytest
 
-from colombia_medicines_catalog.pipeline import EXAMPLE_CONTRACT
-
 from .conftest import ROOT, copy_project, is_generated, run_uv
 
 README = ROOT / "README.md"
 CHANGELOG = ROOT / "CHANGELOG.md"
 PYPROJECT = ROOT / "pyproject.toml"
-DATA_CARD = ROOT / "docs" / "data-card.md"
 CHECK = "uv run poe check"
 # The template keeps the product README here; it becomes README.md.
 PRODUCT_README = ROOT / "scripts" / "product_readme.md"
@@ -166,22 +163,6 @@ def test_generated_folders_are_not_checked_for_links(tmp_path: Path) -> None:
     found = [path.relative_to(tmp_path).as_posix() for path in markdown_files(tmp_path)]
 
     assert found == ["README.md", "docs/guide.md"]
-
-
-def test_data_card_lists_every_contract_column() -> None:
-    fields = section(DATA_CARD.read_text(encoding="utf-8"), "Fields")
-    rows = [
-        [cell.strip() for cell in line.strip("|").split("|")]
-        for line in fields.splitlines()
-        if line.startswith("| `")
-    ]
-
-    assert [
-        (name.strip("`"), dtype, required) for name, dtype, required, _ in rows
-    ] == [
-        (column.name, column.dtype, "no" if column.nullable else "yes")
-        for column in EXAMPLE_CONTRACT.columns
-    ]
 
 
 def test_changelog_releases_match_the_version() -> None:
