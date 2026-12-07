@@ -155,6 +155,15 @@ def build_parser() -> argparse.ArgumentParser:
         default=export.DEFAULT_CARD,
         help=f"data card to ship with the release (default: {export.DEFAULT_CARD})",
     )
+    export_parser.add_argument(
+        "--previous",
+        type=Path,
+        default=None,
+        help=(
+            "previous snapshot, a normalized snapshot or a release folder: the "
+            "release then lists what changed since it"
+        ),
+    )
 
     check_release_parser = commands.add_parser(
         "check-release",
@@ -193,7 +202,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "normalize":
         return _normalize(args.clean, args.dest)
     if args.command == "export":
-        return _export(args.normalized, args.dest, args.card)
+        return _export(args.normalized, args.dest, args.card, args.previous)
     if args.command == "check-release":
         return _check_release(args.folder)
     return _run(args.source, args.dest)
@@ -362,9 +371,12 @@ RELEASE_OK = (
 )
 
 
-def _export(normalized_dir: Path, dest: Path, card: Path) -> int:
+CHANGE_WORDS = {"alta": "added", "baja": "removed", "modificacion": "modified"}
+
+
+def _export(normalized_dir: Path, dest: Path, card: Path, previous: Path | None) -> int:
     try:
-        report = export.export_release(normalized_dir, dest, card)
+        report = export.export_release(normalized_dir, dest, card, previous)
     except export.ExportError as error:
         print("The release could not be written:")
         for problem in error.problems:
@@ -373,6 +385,15 @@ def _export(normalized_dir: Path, dest: Path, card: Path) -> int:
     print(f"Release {report.snapshot} written to {report.folder}")
     for name, size in report.files.items():
         print(f"  {name}  {size:,} bytes")
+    if report.previous is not None and not report.changes:
+        print(f"No changes since {report.previous}.")
+    elif report.previous is not None:
+        print(f"Changes since {report.previous}:")
+        for table, counts in report.changes.items():
+            listed = ", ".join(
+                f"{n} {CHANGE_WORDS[kind]}" for kind, n in counts.items()
+            )
+            print(f"  {table}  {listed}")
     print(RELEASE_OK)
     return 0
 
