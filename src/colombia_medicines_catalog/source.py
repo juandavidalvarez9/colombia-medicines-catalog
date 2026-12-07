@@ -2,13 +2,14 @@
 
 `check_source` makes a quick check that every dataset can be read: it asks
 for its metadata and for a first page of five rows, and reports what looks
-wrong. It downloads nothing else. The full download comes later.
+wrong. It downloads nothing else: the full download is in `download`.
 
 The data is published under Creative Commons Attribution-ShareAlike 4.0 by
 INVIMA (Instituto Nacional de Vigilancia de Medicamentos y Alimentos).
 """
 
 import datetime
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -23,6 +24,8 @@ SAMPLE_ROWS = 5
 TIMEOUT_SECONDS = 30.0
 # Together they identify one commercial presentation of a medicine.
 KEY_COLUMNS = ("expedientecum", "consecutivocum")
+# Answers worth asking again for: rate limit and server-side failures.
+RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 
 
 @dataclass(frozen=True)
@@ -43,6 +46,17 @@ DATASETS = (
 
 class SourceError(Exception):
     """A request to datos.gov.co failed. The message names the URL."""
+
+
+class TemporaryError(SourceError):
+    """A failure that may pass if the same request is made again.
+
+    `retry_after` is how many seconds the server asked to wait, if it said.
+    """
+
+    def __init__(self, message: str, retry_after: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
 
 
 @dataclass(frozen=True)
@@ -87,23 +101,50 @@ def fetch_json(
     url: str, token: str | None = None, timeout: float = TIMEOUT_SECONDS
 ) -> object:
     """Return the JSON at `url`. The app token, if any, goes in a header."""
+    body = fetch_bytes(url, token, timeout)
+    try:
+        return json.loads(body)
+    except ValueError:
+        raise SourceError(f"{url} did not return valid JSON") from None
+
+
+def fetch_bytes(
+    url: str, token: str | None = None, timeout: float = TIMEOUT_SECONDS
+) -> bytes:
+    """Return the body at `url`, exactly as the server sent it.
+
+    Raises `TemporaryError` for failures that may pass if the request is
+    repeated, and `SourceError` for the rest.
+    """
     headers = {"Accept": "application/json", "User-Agent": f"colmed/{__version__}"}
     if token:
         headers["X-App-Token"] = token
     request = urllib.request.Request(url, headers=headers)
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            body = response.read()
+            body: bytes = response.read()
+            return body
     except urllib.error.HTTPError as error:
         error.close()  # the error carries the open response
-        raise SourceError(f"{url} answered HTTP {error.code}") from None
+        message = f"{url} answered HTTP {error.code}"
+        if error.code in RETRY_STATUSES:
+            retry_after = _seconds(error.headers.get("Retry-After"))
+            raise TemporaryError(message, retry_after) from None
+        raise SourceError(message) from None
+    except http.client.HTTPException as error:
+        raise TemporaryError(f"the connection was cut while reading {url}") from error
     except (urllib.error.URLError, OSError) as error:
         reason = getattr(error, "reason", error)
-        raise SourceError(f"could not reach {url}: {reason}") from None
+        raise TemporaryError(f"could not reach {url}: {reason}") from None
+
+
+def _seconds(retry_after: str | None) -> float | None:
+    """Read a Retry-After header given in seconds. Dates are ignored."""
     try:
-        return json.loads(body)
+        seconds = float(retry_after or "")
     except ValueError:
-        raise SourceError(f"{url} did not return valid JSON") from None
+        return None
+    return seconds if seconds >= 0 else None
 
 
 def _check_dataset(

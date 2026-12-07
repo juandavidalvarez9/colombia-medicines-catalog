@@ -35,6 +35,8 @@ class FakeSocrata:
     requests: list[tuple[str, dict[str, str]]] = field(default_factory=list)
     # path -> (status, body, seconds to wait before answering)
     overrides: dict[str, tuple[int, bytes, float]] = field(default_factory=dict)
+    # paths whose answer stops halfway, as when a connection is cut
+    cut: set[str] = field(default_factory=set)
 
     def replace_metadata(self, dataset_id: str, change: dict[str, object]) -> None:
         metadata = json.loads(
@@ -64,17 +66,18 @@ def socrata() -> Iterator[FakeSocrata]:
                 else:
                     self.answer(404, b'{"error": true}')
             elif re.fullmatch(r"/resource/[a-z0-9-]+\.json", path):
-                self.answer(200, ROWS.read_bytes())
+                self.answer(200, ROWS.read_bytes(), cut=path in state.cut)
             else:
                 self.answer(404, b'{"error": true}')
 
-        def answer(self, status: int, body: bytes) -> None:
+        def answer(self, status: int, body: bytes, cut: bool = False) -> None:
             try:
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
-                self.wfile.write(body)
+                self.wfile.write(body[: len(body) // 2] if cut else body)
+                self.close_connection = cut
             except (BrokenPipeError, ConnectionResetError):
                 pass  # the client gave up, as the timeout test intends
 
@@ -82,7 +85,10 @@ def socrata() -> Iterator[FakeSocrata]:
             pass
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    # A short poll interval makes shutdown() return quickly.
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+    )
     thread.start()
     state.url = f"http://127.0.0.1:{server.server_address[1]}"
     yield state
@@ -239,6 +245,18 @@ def test_slow_answer_is_reported_as_a_timeout(socrata: FakeSocrata) -> None:
     (problem,) = problems["i7cb-raxc"]
     assert problem.startswith(f"could not reach {socrata.url}/api/views/i7cb-raxc.json")
     assert "timed out" in problem
+
+
+def test_connection_cut_halfway_is_reported(socrata: FakeSocrata) -> None:
+    socrata.cut.add("/resource/vwwf-4ftk.json")
+
+    problems = problems_by_dataset(socrata.url)
+
+    assert problems["vwwf-4ftk"] == [
+        f"the connection was cut while reading {socrata.url}/resource/vwwf-4ftk.json"
+        "?%24limit=5&%24order=%3Aid"
+    ]
+    assert problems["i7cb-raxc"] == []
 
 
 def test_unreachable_host_is_reported() -> None:
