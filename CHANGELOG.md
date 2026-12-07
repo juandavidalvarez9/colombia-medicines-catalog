@@ -80,6 +80,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
   registration number; valid registrations and active codes come first. It
   reads the newest release in `data/release` or the one given with
   `--release`, and shows 20 results unless `--limit` says otherwise.
+- `uv run poe bench` measures each pipeline stage (clean, normalize, export
+  with the comparison, search) on the raw copy that `colmed download` saves
+  (1x) and on one ten times larger built from it (10x), each in a new
+  process, and writes the time and the peak memory to `docs/benchmarks.md`.
+  The larger copy renames every registration of each extra copy, so the
+  tables keep their shape. The "Benchmark" workflow runs it on the full data;
+  the committed report comes from that run. It replaces the template's
+  benchmark of its sample pipeline.
 - The data card (`docs/data-card.md`, shipped in every release) describes
   the release: source, license and attribution, files, how the tables fit
   together, every column with its type and meaning, the date notes, how to
