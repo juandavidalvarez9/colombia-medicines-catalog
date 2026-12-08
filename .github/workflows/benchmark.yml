@@ -1,0 +1,60 @@
+name: Benchmark
+
+# Downloads the full CUM datasets, measures time and peak memory of each
+# pipeline stage at 1x and 10x with `uv run poe bench`, and saves the report.
+# docs/benchmarks.md is committed from a run of this workflow, so the
+# published numbers come from GitHub's standard runner, not a laptop.
+# To refresh it, download benchmarks.md from the run's Artifacts and commit it.
+on:
+  # Run it by hand from the Actions tab.
+  workflow_dispatch:
+  # Run it on pull requests that change the benchmark.
+  pull_request:
+    paths:
+      - ".github/workflows/benchmark.yml"
+      - "scripts/benchmark.py"
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    name: scale benchmark on the full data
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      # Optional. Without it the requests share the anonymous limit.
+      SOCRATA_APP_TOKEN: ${{ secrets.SOCRATA_APP_TOKEN }}
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+
+      - name: Install the pinned dependencies
+        run: uv sync --locked
+
+      - name: Download every CUM dataset
+        run: uv run colmed download
+
+      - name: Measure the pipeline at 1x and 10x
+        run: uv run poe bench
+
+      - name: Show the report and the free disk space
+        run: |
+          cat docs/benchmarks.md
+          df -h .
+
+      - name: Save the report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: docs/benchmarks.md
+          # Upload the file itself, not a zip; the artifact is named after it.
+          archive: false
+          if-no-files-found: error
+          retention-days: 30

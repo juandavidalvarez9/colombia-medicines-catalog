@@ -99,7 +99,7 @@ sequence = [
 default_item_type = "cmd"
 
 [tool.poe.tasks.bench]
-help = "Measure time and peak memory at 1x and 10x, and rewrite docs/benchmarks.md"
+help = "Measure each pipeline stage on the raw copy at 1x and 10x, and rewrite docs/benchmarks.md"
 cmd = "python scripts/benchmark.py"
 
 [tool.poe.tasks.check]
