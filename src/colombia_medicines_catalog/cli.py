@@ -1,6 +1,7 @@
 """Command-line entry point."""
 
 import argparse
+import json
 import os
 import sys
 from collections.abc import Sequence
@@ -38,13 +39,22 @@ def build_parser() -> argparse.ArgumentParser:
     run_parser.add_argument("source", type=Path, help="CSV file to read")
     run_parser.add_argument("dest", type=Path, help="Parquet file to write")
 
-    commands.add_parser(
+    check_source_parser = commands.add_parser(
         "check-source",
         help="check that the CUM datasets on datos.gov.co can be read",
         description=(
             "Read the metadata and a first page of rows of each CUM dataset on "
             "datos.gov.co, and report what looks wrong. Set SOCRATA_APP_TOKEN "
             "to send an app token."
+        ),
+    )
+    check_source_parser.add_argument(
+        "--json",
+        type=Path,
+        metavar="PATH",
+        help=(
+            "when every dataset can be read, also write the source version "
+            "(the snapshot it would make and each dataset's version) to PATH"
         ),
     )
 
@@ -229,7 +239,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.print_help()
         return 0
     if args.command == "check-source":
-        return _check_source()
+        return _check_source(args.json)
     if args.command == "download":
         return _download(args.dest)
     if args.command == "check-copy":
@@ -257,7 +267,7 @@ def _token() -> str | None:
     return token
 
 
-def _check_source() -> int:
+def _check_source(version_file: Path | None) -> int:
     checks = source.check_source(token=_token())
     for check in checks:
         label = f"{check.dataset.id}  {check.dataset.status}"
@@ -276,6 +286,15 @@ def _check_source() -> int:
         print(f"{failed} of {len(checks)} datasets have problems.")
         return 1
     print(f"All {len(checks)} datasets can be read.")
+    if version_file is not None:
+        snapshot = source.snapshot_of(checks)
+        version = {
+            "snapshot": snapshot,
+            "versions": {check.dataset.id: check.version for check in checks},
+        }
+        version_file.parent.mkdir(parents=True, exist_ok=True)
+        version_file.write_text(json.dumps(version, indent=2) + "\n", encoding="utf-8")
+        print(f"Source version of {snapshot} written to {version_file}")
     return 0
 
 
