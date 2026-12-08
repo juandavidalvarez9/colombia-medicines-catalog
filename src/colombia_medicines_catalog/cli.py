@@ -14,6 +14,7 @@ from colombia_medicines_catalog import (
     download,
     export,
     normalize,
+    notes,
     search,
     source,
     source_contract,
@@ -214,6 +215,20 @@ def build_parser() -> argparse.ArgumentParser:
         "folder", type=Path, help="release folder, such as data/release/2026-11-16"
     )
 
+    notes_parser = commands.add_parser(
+        "release-notes",
+        help="print the release notes of a release folder",
+        description=(
+            "Print, as Markdown, the notes that the release workflow puts on a "
+            "GitHub release: the snapshot, the rows of each table, the changes "
+            "since the previous snapshot, the source versions and the license."
+        ),
+    )
+    notes_parser.add_argument("folder", type=Path, help="release folder")
+    notes_parser.add_argument(
+        "--note", help="an extra paragraph, printed after the changes"
+    )
+
     search_parser = commands.add_parser(
         "search",
         help="find presentations by name, ingredient, code or company",
@@ -279,6 +294,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _export(args.normalized, args.dest, args.card, args.previous)
     if args.command == "check-release":
         return _check_release(args.folder)
+    if args.command == "release-notes":
+        return _release_notes(args.folder, args.note)
     if args.command == "search":
         return _search(" ".join(args.words), args.release, args.limit)
     return _run(args.source, args.dest)
@@ -558,6 +575,17 @@ def _check_release(folder: Path) -> int:
             print(f"  - {problem}")
         return 1
     print(RELEASE_OK)
+    return 0
+
+
+def _release_notes(folder: Path, note: str | None) -> int:
+    try:
+        text = notes.release_notes(folder, note)
+    except FileNotFoundError:
+        # The notes usually go to a file, so the problem goes to stderr.
+        print(f"no {export.MANIFEST} in {folder}", file=sys.stderr)
+        return 1
+    print(text)
     return 0
 
 
