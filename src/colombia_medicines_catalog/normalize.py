@@ -33,7 +33,6 @@ in its own columns, and joining the tables back gives exactly the clean rows
 changes how the table is built.
 """
 
-import datetime
 import json
 import shutil
 from dataclasses import dataclass
@@ -144,11 +143,7 @@ def normalize(clean_dir: Path, dest: Path) -> NormalizeReport:
         raise NormalizeError(tuple(missing))
 
     versions = {dataset_id: int(path.parent.name) for dataset_id, path in files.items()}
-    snapshot = (
-        datetime.datetime.fromtimestamp(max(versions.values()), datetime.UTC)
-        .date()
-        .isoformat()
-    )
+    snapshot = source.snapshot_name(versions.values())
 
     with duckdb.connect() as connection:
         parquet = ", ".join(quote_text(str(path)) for path in files.values())

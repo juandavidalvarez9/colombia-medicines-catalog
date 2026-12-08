@@ -1,6 +1,8 @@
 """Command-line entry point."""
 
 import argparse
+import datetime
+import json
 import os
 import sys
 from collections.abc import Sequence
@@ -12,6 +14,7 @@ from colombia_medicines_catalog import (
     download,
     export,
     normalize,
+    notes,
     search,
     source,
     source_contract,
@@ -38,13 +41,22 @@ def build_parser() -> argparse.ArgumentParser:
     run_parser.add_argument("source", type=Path, help="CSV file to read")
     run_parser.add_argument("dest", type=Path, help="Parquet file to write")
 
-    commands.add_parser(
+    check_source_parser = commands.add_parser(
         "check-source",
         help="check that the CUM datasets on datos.gov.co can be read",
         description=(
             "Read the metadata and a first page of rows of each CUM dataset on "
             "datos.gov.co, and report what looks wrong. Set SOCRATA_APP_TOKEN "
             "to send an app token."
+        ),
+    )
+    check_source_parser.add_argument(
+        "--json",
+        type=Path,
+        metavar="PATH",
+        help=(
+            "when every dataset can be read, also write the source version "
+            "(the snapshot it would make and each dataset's version) to PATH"
         ),
     )
 
@@ -80,6 +92,30 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=download.DEFAULT_DEST,
         help=f"folder the copy was saved in (default: {download.DEFAULT_DEST})",
+    )
+
+    accept_parser = commands.add_parser(
+        "accept",
+        help="record the downloaded copy as the accepted one in the contract",
+        description=(
+            "Check the newest finished copy of each CUM dataset against the "
+            "source contract and, when all four meet it, record their versions "
+            "and row counts as the accepted ones. The next copies are compared "
+            "with these. A copy that breaks the contract, or is older than the "
+            "accepted one, is not accepted, and the contract is not changed."
+        ),
+    )
+    accept_parser.add_argument(
+        "--raw",
+        type=Path,
+        default=download.DEFAULT_DEST,
+        help=f"folder the copy was saved in (default: {download.DEFAULT_DEST})",
+    )
+    accept_parser.add_argument(
+        "--contract",
+        type=Path,
+        default=source_contract.CONTRACT_FILE,
+        help="contract file to update (default: the one in the package)",
     )
 
     clean_parser = commands.add_parser(
@@ -179,6 +215,20 @@ def build_parser() -> argparse.ArgumentParser:
         "folder", type=Path, help="release folder, such as data/release/2026-11-16"
     )
 
+    notes_parser = commands.add_parser(
+        "release-notes",
+        help="print the release notes of a release folder",
+        description=(
+            "Print, as Markdown, the notes that the release workflow puts on a "
+            "GitHub release: the snapshot, the rows of each table, the changes "
+            "since the previous snapshot, the source versions and the license."
+        ),
+    )
+    notes_parser.add_argument("folder", type=Path, help="release folder")
+    notes_parser.add_argument(
+        "--note", help="an extra paragraph, printed after the changes"
+    )
+
     search_parser = commands.add_parser(
         "search",
         help="find presentations by name, ingredient, code or company",
@@ -229,11 +279,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.print_help()
         return 0
     if args.command == "check-source":
-        return _check_source()
+        return _check_source(args.json)
     if args.command == "download":
         return _download(args.dest)
     if args.command == "check-copy":
         return _check_copy(args.dest)
+    if args.command == "accept":
+        return _accept(args.raw, args.contract)
     if args.command == "clean":
         return _clean(args.raw, args.dest)
     if args.command == "normalize":
@@ -242,6 +294,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _export(args.normalized, args.dest, args.card, args.previous)
     if args.command == "check-release":
         return _check_release(args.folder)
+    if args.command == "release-notes":
+        return _release_notes(args.folder, args.note)
     if args.command == "search":
         return _search(" ".join(args.words), args.release, args.limit)
     return _run(args.source, args.dest)
@@ -257,7 +311,7 @@ def _token() -> str | None:
     return token
 
 
-def _check_source() -> int:
+def _check_source(version_file: Path | None) -> int:
     checks = source.check_source(token=_token())
     for check in checks:
         label = f"{check.dataset.id}  {check.dataset.status}"
@@ -276,6 +330,15 @@ def _check_source() -> int:
         print(f"{failed} of {len(checks)} datasets have problems.")
         return 1
     print(f"All {len(checks)} datasets can be read.")
+    if version_file is not None:
+        snapshot = source.snapshot_of(checks)
+        version = {
+            "snapshot": snapshot,
+            "versions": {check.dataset.id: check.version for check in checks},
+        }
+        version_file.parent.mkdir(parents=True, exist_ok=True)
+        version_file.write_text(json.dumps(version, indent=2) + "\n", encoding="utf-8")
+        print(f"Source version of {snapshot} written to {version_file}")
     return 0
 
 
@@ -336,6 +399,73 @@ def _check_copy(dest: Path) -> int:
         return 1
     print(f"All {total} copies meet the source contract.")
     return 0
+
+
+def _accept(raw: Path, contract_file: Path) -> int:
+    contract = source_contract.load_contract(contract_file)
+    copies: dict[str, tuple[int, int]] = {}
+    lines = []
+    failed = 0
+    for dataset in source.DATASETS:
+        label = f"{dataset.id}  {dataset.status}"
+        folder = download.latest_copy(raw, dataset.id)
+        if folder is None:
+            failed += 1
+            missing = raw / dataset.id
+            lines += [
+                f"{label}  PROBLEM",
+                f"  - no finished copy in {missing}; run `colmed download` first",
+            ]
+            continue
+        check = download.check_copy(folder, dataset.id, contract)
+        accepted = contract.datasets[dataset.id]
+        problems = list(check.problems)
+        if check.version < accepted.accepted_version:
+            problems.append(
+                f"the copy (version of {_moment(check.version)}) is older than "
+                f"the accepted version ({_moment(accepted.accepted_version)})"
+            )
+        if problems:
+            failed += 1
+            lines += [f"{label}  PROBLEM", *(f"  - {problem}" for problem in problems)]
+            continue
+        copies[dataset.id] = (check.version, check.rows)
+        copy = f"{label}  version of {check.updated_at.date()}  {check.rows} rows"
+        if (check.version, check.rows) == (
+            accepted.accepted_version,
+            accepted.accepted_rows,
+        ):
+            lines.append(f"{copy}  already accepted")
+        else:
+            lines.append(
+                f"{copy}  accepted (was version of {accepted.accepted_on}, "
+                f"{accepted.accepted_rows} rows)"
+            )
+
+    for line in lines:
+        print(line)
+    if failed:
+        print(
+            f"{failed} of {len(source.DATASETS)} copies cannot be accepted; the "
+            "contract was not changed. To accept a change on purpose, edit the "
+            "contract by hand."
+        )
+        return 1
+    if all(
+        copies[dataset_id] == (dataset.accepted_version, dataset.accepted_rows)
+        for dataset_id, dataset in contract.datasets.items()
+    ):
+        print("The contract already accepts these copies.")
+        return 0
+    source_contract.accept(contract_file, copies)
+    print(f"Contract updated: {contract_file}")
+    return 0
+
+
+def _moment(version: int) -> str:
+    """A source version as a UTC time, to the second."""
+    moment = datetime.datetime.fromtimestamp(version, datetime.UTC)
+    return moment.strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
 def _clean(raw: Path, dest: Path) -> int:
@@ -445,6 +575,17 @@ def _check_release(folder: Path) -> int:
             print(f"  - {problem}")
         return 1
     print(RELEASE_OK)
+    return 0
+
+
+def _release_notes(folder: Path, note: str | None) -> int:
+    try:
+        text = notes.release_notes(folder, note)
+    except FileNotFoundError:
+        # The notes usually go to a file, so the problem goes to stderr.
+        print(f"no {export.MANIFEST} in {folder}", file=sys.stderr)
+        return 1
+    print(text)
     return 0
 
 

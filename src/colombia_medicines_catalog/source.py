@@ -14,7 +14,7 @@ import http.client
 import json
 import urllib.error
 import urllib.request
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from urllib.parse import urlencode
 
@@ -67,6 +67,7 @@ class DatasetCheck:
 
     dataset: Dataset
     name: str = ""
+    version: int | None = None
     updated_on: datetime.date | None = None
     license: str = ""
     columns: int = 0
@@ -99,6 +100,25 @@ def check_source(
         except SourceError as error:
             checks.append(DatasetCheck(dataset=dataset, problems=(str(error),)))
     return checks
+
+
+def snapshot_name(versions: Iterable[int]) -> str:
+    """Name a snapshot after the day of its newest source version, YYYY-MM-DD."""
+    newest = max(versions)
+    return datetime.datetime.fromtimestamp(newest, datetime.UTC).date().isoformat()
+
+
+def snapshot_of(checks: Sequence[DatasetCheck]) -> str:
+    """The snapshot that a download of the checked datasets would make.
+
+    The release workflow uses it to see, before it downloads anything,
+    whether that snapshot is already published.
+    """
+    versions = [check.version for check in checks]
+    known = [version for version in versions if version is not None]
+    if not known or len(known) != len(versions):
+        raise SourceError("every dataset needs a version to name the snapshot")
+    return snapshot_name(known)
 
 
 def fetch_json(
@@ -185,12 +205,16 @@ def _check_dataset(
         ]
 
     updated = metadata.get("rowsUpdatedAt")
+    version = updated if type(updated) is int else None
+    if version is None:
+        problems.append("the metadata has no rowsUpdatedAt")
     return DatasetCheck(
         dataset=dataset,
         name=str(metadata.get("name", "")),
+        version=version,
         updated_on=(
-            datetime.datetime.fromtimestamp(updated, datetime.UTC).date()
-            if isinstance(updated, int)
+            datetime.datetime.fromtimestamp(version, datetime.UTC).date()
+            if version is not None
             else None
         ),
         license=str(metadata.get("licenseId", "")),

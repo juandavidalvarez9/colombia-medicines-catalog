@@ -335,3 +335,80 @@ def test_cli_check_source_ignores_an_empty_token(
 
     assert capsys.readouterr().out.startswith("No app token")
     assert all("X-App-Token" not in headers for _, headers in socrata.requests)
+
+
+# The source version: the monthly release workflow reads it before it
+# downloads anything, to skip a source that has not changed.
+
+FIXTURE_VERSIONS = {
+    "i7cb-raxc": 1794831203,
+    "vgr4-gemg": 1794831516,
+    "vwwf-4ftk": 1794831509,
+    "spzp-dfuc": 1794831581,
+}
+
+
+def test_check_reports_the_version_of_each_dataset(socrata: FakeSocrata) -> None:
+    checks = check_source(base_url=socrata.url)
+
+    assert {check.dataset.id: check.version for check in checks} == FIXTURE_VERSIONS
+
+
+def test_snapshot_is_the_day_of_the_newest_version(socrata: FakeSocrata) -> None:
+    # 2026-12-01 15:00 UTC, two weeks after the others
+    socrata.replace_metadata("vgr4-gemg", {"rowsUpdatedAt": 1796137200})
+
+    checks = check_source(base_url=socrata.url)
+
+    assert source.snapshot_of(checks) == "2026-12-01"
+
+
+def test_metadata_without_a_version_is_a_problem(socrata: FakeSocrata) -> None:
+    socrata.replace_metadata("vwwf-4ftk", {"rowsUpdatedAt": None})
+
+    checks = check_source(base_url=socrata.url)
+
+    assert checks[2].problems == ("the metadata has no rowsUpdatedAt",)
+    assert checks[2].version is None
+
+
+def test_cli_check_source_writes_the_source_version(
+    socrata: FakeSocrata,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(source, "BASE_URL", socrata.url)
+    version_file = tmp_path / "out" / "source-version.json"
+
+    exit_code = main(["check-source", "--json", str(version_file)])
+
+    assert exit_code == 0
+    assert json.loads(version_file.read_text(encoding="utf-8")) == {
+        "snapshot": "2026-11-16",
+        "versions": FIXTURE_VERSIONS,
+    }
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        f"Source version of 2026-11-16 written to {version_file}"
+    )
+
+
+def test_cli_check_source_writes_no_version_when_a_dataset_fails(
+    socrata: FakeSocrata, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(source, "BASE_URL", socrata.url)
+    socrata.overrides["/resource/spzp-dfuc.json"] = (200, b"[]", 0.0)
+    version_file = tmp_path / "source-version.json"
+
+    exit_code = main(["check-source", "--json", str(version_file)])
+
+    assert exit_code == 1
+    assert not version_file.exists()
+
+
+def test_snapshot_needs_the_version_of_every_dataset(socrata: FakeSocrata) -> None:
+    socrata.replace_metadata("vwwf-4ftk", {"rowsUpdatedAt": None})
+    checks = check_source(base_url=socrata.url)
+
+    with pytest.raises(source.SourceError, match="every dataset needs a version"):
+        source.snapshot_of(checks)
