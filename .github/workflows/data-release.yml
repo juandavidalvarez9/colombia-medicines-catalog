@@ -1,0 +1,248 @@
+name: Data release
+
+# Publishes each new snapshot of the CUM as a GitHub release named
+# data-<snapshot>, with the release files and notes, and opens a pull request
+# that records the new source copy as the accepted one in the source contract.
+#
+# Every week it first reads only the source version. When that snapshot is
+# already published, it stops there, without downloading anything.
+#
+# On pull requests that change it, and on manual runs on another branch than
+# the default one, it is a dry run: it runs every step, even for a published
+# snapshot, but publishes nothing and opens nothing.
+#
+# If a run publishes the release but fails to open the pull request, delete
+# that release and its tag on GitHub, then run the workflow again.
+on:
+  schedule:
+    # Mondays at 11:17 UTC (06:17 in Bogotá); off the hour, when the queue
+    # of scheduled runs is shorter.
+    - cron: "17 11 * * 1"
+  # Run it by hand from the Actions tab.
+  workflow_dispatch:
+    inputs:
+      compare:
+        description: >-
+          Compare with the previous release. Turn it off only for the first
+          snapshot after a change to the table model, which cannot be compared.
+        type: boolean
+        default: true
+  pull_request:
+    paths:
+      - ".github/workflows/data-release.yml"
+      - "src/colombia_medicines_catalog/cli.py"
+      - "src/colombia_medicines_catalog/notes.py"
+      - "src/colombia_medicines_catalog/source.py"
+      - "src/colombia_medicines_catalog/source_contract.py"
+
+permissions:
+  contents: read
+
+# One run at a time: two runs at once could both find a snapshot unpublished.
+concurrency:
+  group: data-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: publish the newest snapshot
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write # create the release, and the branch of the pull request
+      pull-requests: write # open the pull request
+    env:
+      # Optional. Without it the requests share the anonymous limit.
+      SOCRATA_APP_TOKEN: ${{ secrets.SOCRATA_APP_TOKEN }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      # Only the default branch publishes; a pull request, or a manual run
+      # on another branch, is a dry run.
+      PUBLISH: >-
+        ${{ github.event_name != 'pull_request'
+        && github.ref_name == github.event.repository.default_branch }}
+      COMPARE: ${{ github.event_name != 'workflow_dispatch' || inputs.compare }}
+      CONTRACT: src/colombia_medicines_catalog/source_contract.json
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+
+      - name: Install the pinned dependencies
+        run: uv sync --locked
+
+      - name: Read the source version and look for its release
+        id: source
+        shell: bash
+        run: |
+          uv run colmed check-source --json source-version.json
+          snapshot=$(jq -r .snapshot source-version.json)
+          echo "snapshot=$snapshot" >> "$GITHUB_OUTPUT"
+          if answer=$(gh api "repos/$GH_REPO/releases/tags/data-$snapshot" \
+              --jq .html_url 2>&1); then
+            echo "The snapshot of $snapshot is already published: $answer"
+            published=true
+          elif grep -q "HTTP 404" <<< "$answer"; then
+            echo "The snapshot of $snapshot is not published yet."
+            published=false
+          else
+            echo "$answer"
+            exit 1
+          fi
+          if [ "$published" = true ] && [ "$PUBLISH" = true ]; then
+            echo "Nothing new to publish." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download every CUM dataset
+        if: steps.source.outputs.run == 'true'
+        run: uv run colmed download
+
+      - name: Check the copy against the source contract
+        if: steps.source.outputs.run == 'true'
+        run: uv run colmed check-copy
+
+      - name: Clean the copy and report what each rule changed
+        if: steps.source.outputs.run == 'true'
+        run: uv run colmed clean
+
+      - name: Split the clean rows into tables and check they rebuild every row
+        if: steps.source.outputs.run == 'true'
+        run: uv run colmed normalize
+
+      - name: Download and check the previous published release
+        id: previous
+        if: steps.source.outputs.run == 'true' && env.COMPARE == 'true'
+        shell: bash
+        env:
+          SNAPSHOT: ${{ steps.source.outputs.snapshot }}
+        run: |
+          # The newest published data release older than this snapshot.
+          previous=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+              --jq '.[] | select(.draft | not) | .tag_name' \
+            | jq -Rrs --arg new "data-$SNAPSHOT" \
+              'split("\n") | map(select(startswith("data-") and . < $new))
+               | sort | last // empty')
+          if [ -z "$previous" ]; then
+            echo "No earlier release: this snapshot is not compared."
+            exit 0
+          fi
+          gh release download "$previous" --dir previous
+          uv run colmed check-release previous
+          echo "folder=previous" >> "$GITHUB_OUTPUT"
+
+      - name: Write the release as DuckDB, Parquet and CSV, and check it
+        id: release
+        if: steps.source.outputs.run == 'true'
+        shell: bash
+        env:
+          SNAPSHOT: ${{ steps.source.outputs.snapshot }}
+          PREVIOUS: ${{ steps.previous.outputs.folder }}
+        run: |
+          if [ -n "$PREVIOUS" ]; then
+            uv run colmed export --previous "$PREVIOUS"
+          else
+            uv run colmed export
+          fi
+          folders=(data/release/*/)  # one per snapshot, sorted by date
+          folder=${folders[-1]%/}
+          uv run colmed check-release "$folder"
+          written=$(jq -r .snapshot "$folder/manifest.json")
+          if [ "$written" != "$SNAPSHOT" ]; then
+            echo "::error::The source changed during the run (version of" \
+              "$SNAPSHOT, then $written). Run the workflow again."
+            exit 1
+          fi
+          echo "folder=$folder" >> "$GITHUB_OUTPUT"
+
+      - name: Write the release notes
+        if: steps.source.outputs.run == 'true'
+        shell: bash
+        env:
+          FOLDER: ${{ steps.release.outputs.folder }}
+        run: |
+          note=()
+          if [ "$COMPARE" != true ]; then
+            text="This run was asked not to compare the snapshot with the"
+            text="$text previous release, as after a change to the table model."
+            note=(--note "$text")
+          fi
+          uv run colmed release-notes "$FOLDER" "${note[@]}" > notes.md
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+          cat notes.md
+
+      - name: Record the copy as the accepted one in the source contract
+        id: contract
+        if: steps.source.outputs.run == 'true'
+        shell: bash
+        run: |
+          uv run colmed accept | tee accept.log
+          if git diff --quiet -- "$CONTRACT"; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            git diff -- "$CONTRACT"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Show what a real run would publish
+        if: steps.source.outputs.run == 'true' && env.PUBLISH != 'true'
+        env:
+          FOLDER: ${{ steps.release.outputs.folder }}
+        run: ls -l "$FOLDER"
+
+      - name: Publish the release
+        id: publish
+        if: steps.source.outputs.run == 'true' && env.PUBLISH == 'true'
+        shell: bash
+        env:
+          SNAPSHOT: ${{ steps.source.outputs.snapshot }}
+          FOLDER: ${{ steps.release.outputs.folder }}
+        run: |
+          url=$(gh release create "data-$SNAPSHOT" "$FOLDER"/* \
+            --target "$GITHUB_SHA" \
+            --title "CUM snapshot of $SNAPSHOT" \
+            --notes-file notes.md)
+          echo "Published $url" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+      # The branch and its commit are made through the API, so the checkout
+      # keeps no credentials and the commit is signed by GitHub.
+      - name: Open a pull request with the accepted copy
+        if: >-
+          steps.source.outputs.run == 'true' && env.PUBLISH == 'true'
+          && steps.contract.outputs.changed == 'true'
+        shell: bash
+        env:
+          SNAPSHOT: ${{ steps.source.outputs.snapshot }}
+          URL: ${{ steps.publish.outputs.url }}
+        run: |
+          branch="data/$SNAPSHOT"
+          gh api "repos/$GH_REPO/git/refs" \
+            -f ref="refs/heads/$branch" -f sha="$GITHUB_SHA" > /dev/null
+          blob=$(gh api "repos/$GH_REPO/contents/$CONTRACT?ref=$GITHUB_SHA" --jq .sha)
+          gh api -X PUT "repos/$GH_REPO/contents/$CONTRACT" \
+            -f branch="$branch" -f sha="$blob" \
+            -f message="Accept the source copy of $SNAPSHOT" \
+            -f content="$(base64 -w0 "$CONTRACT")" > /dev/null
+          {
+            echo "The release [data-$SNAPSHOT]($URL) was published from a new"
+            echo "copy of the source. This pull request records that copy as the"
+            echo "accepted one in the source contract, so the next copies are"
+            echo "compared with it. Merge it unless the counts below look wrong."
+            echo
+            echo '```'
+            cat accept.log
+            echo '```'
+          } > pr-body.md
+          gh pr create --base "$DEFAULT_BRANCH" --head "$branch" \
+            --title "Accept the source copy of $SNAPSHOT" --body-file pr-body.md \
+            | tee -a "$GITHUB_STEP_SUMMARY"

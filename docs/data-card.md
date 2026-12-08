@@ -283,3 +283,9 @@ uv run colmed export
 `colmed export` writes the release to `data/release/<snapshot date>/` and
 checks it before keeping it. `colmed export --previous <folder>`, given the
 previous release or normalized snapshot, also writes `cambios`.
+
+The project's "Data release" workflow does this on GitHub every Monday, and
+publishes each new snapshot as a GitHub release named `data-<snapshot date>`.
+When the source has not changed since the last published snapshot, it
+publishes nothing. Each release is compared with the previous one, so its
+`cambios` lists what changed since then.

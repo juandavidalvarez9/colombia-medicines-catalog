@@ -88,6 +88,21 @@ and versions follow [Semantic Versioning](https://semver.org/).
   tables keep their shape. The "Benchmark" workflow runs it on the full data;
   the committed report comes from that run. It replaces the template's
   benchmark of its sample pipeline.
+- The "Data release" workflow publishes each new snapshot as a GitHub
+  release named `data-<snapshot>`, with the release files and notes, compared
+  with the previous published release. Every Monday it first reads only the
+  source version, and stops when that snapshot is already published. It then
+  opens a pull request that records the new copy in the source contract. On
+  pull requests it is a dry run.
+- `colmed check-source --json PATH` also writes the source version: the
+  snapshot a download would make and each dataset's version. Metadata
+  without `rowsUpdatedAt` is now a problem.
+- `colmed accept` records the newest copy of each dataset as the accepted one
+  in the source contract, when all four meet it. A copy that breaks the
+  contract, or is older than the accepted one, is not accepted.
+- `colmed release-notes FOLDER` prints the notes of a release: the rows of
+  each table, the changes since the previous snapshot, the source versions,
+  how to check the files, and the license.
 - The data card (`docs/data-card.md`, shipped in every release) describes
   the release: source, license and attribution, files, how the tables fit
   together, every column with its type and meaning, the date notes, how to
