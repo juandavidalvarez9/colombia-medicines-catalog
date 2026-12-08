@@ -108,6 +108,20 @@ class SourceContract:
         ]
 
 
+def accept(path: Path, copies: Mapping[str, tuple[int, int]]) -> None:
+    """Record copies as the accepted ones in the contract file at `path`.
+
+    `copies` maps a dataset id to the version and row count of its copy.
+    Everything else in the file stays as it is, and the file keeps the
+    layout it has in the repository, so a pull request shows only the
+    numbers that changed.
+    """
+    data = json.loads(path.read_text(encoding="utf-8"))
+    for dataset_id, (version, rows) in copies.items():
+        data["datasets"][dataset_id]["accepted"] = {"version": version, "rows": rows}
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
 def load_contract(path: Path = CONTRACT_FILE) -> SourceContract:
     """Read the source contract from `path`."""
     data = json.loads(path.read_text(encoding="utf-8"))

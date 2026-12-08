@@ -1,6 +1,7 @@
 """Command-line entry point."""
 
 import argparse
+import datetime
 import json
 import os
 import sys
@@ -90,6 +91,30 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=download.DEFAULT_DEST,
         help=f"folder the copy was saved in (default: {download.DEFAULT_DEST})",
+    )
+
+    accept_parser = commands.add_parser(
+        "accept",
+        help="record the downloaded copy as the accepted one in the contract",
+        description=(
+            "Check the newest finished copy of each CUM dataset against the "
+            "source contract and, when all four meet it, record their versions "
+            "and row counts as the accepted ones. The next copies are compared "
+            "with these. A copy that breaks the contract, or is older than the "
+            "accepted one, is not accepted, and the contract is not changed."
+        ),
+    )
+    accept_parser.add_argument(
+        "--raw",
+        type=Path,
+        default=download.DEFAULT_DEST,
+        help=f"folder the copy was saved in (default: {download.DEFAULT_DEST})",
+    )
+    accept_parser.add_argument(
+        "--contract",
+        type=Path,
+        default=source_contract.CONTRACT_FILE,
+        help="contract file to update (default: the one in the package)",
     )
 
     clean_parser = commands.add_parser(
@@ -244,6 +269,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _download(args.dest)
     if args.command == "check-copy":
         return _check_copy(args.dest)
+    if args.command == "accept":
+        return _accept(args.raw, args.contract)
     if args.command == "clean":
         return _clean(args.raw, args.dest)
     if args.command == "normalize":
@@ -355,6 +382,73 @@ def _check_copy(dest: Path) -> int:
         return 1
     print(f"All {total} copies meet the source contract.")
     return 0
+
+
+def _accept(raw: Path, contract_file: Path) -> int:
+    contract = source_contract.load_contract(contract_file)
+    copies: dict[str, tuple[int, int]] = {}
+    lines = []
+    failed = 0
+    for dataset in source.DATASETS:
+        label = f"{dataset.id}  {dataset.status}"
+        folder = download.latest_copy(raw, dataset.id)
+        if folder is None:
+            failed += 1
+            missing = raw / dataset.id
+            lines += [
+                f"{label}  PROBLEM",
+                f"  - no finished copy in {missing}; run `colmed download` first",
+            ]
+            continue
+        check = download.check_copy(folder, dataset.id, contract)
+        accepted = contract.datasets[dataset.id]
+        problems = list(check.problems)
+        if check.version < accepted.accepted_version:
+            problems.append(
+                f"the copy (version of {_moment(check.version)}) is older than "
+                f"the accepted version ({_moment(accepted.accepted_version)})"
+            )
+        if problems:
+            failed += 1
+            lines += [f"{label}  PROBLEM", *(f"  - {problem}" for problem in problems)]
+            continue
+        copies[dataset.id] = (check.version, check.rows)
+        copy = f"{label}  version of {check.updated_at.date()}  {check.rows} rows"
+        if (check.version, check.rows) == (
+            accepted.accepted_version,
+            accepted.accepted_rows,
+        ):
+            lines.append(f"{copy}  already accepted")
+        else:
+            lines.append(
+                f"{copy}  accepted (was version of {accepted.accepted_on}, "
+                f"{accepted.accepted_rows} rows)"
+            )
+
+    for line in lines:
+        print(line)
+    if failed:
+        print(
+            f"{failed} of {len(source.DATASETS)} copies cannot be accepted; the "
+            "contract was not changed. To accept a change on purpose, edit the "
+            "contract by hand."
+        )
+        return 1
+    if all(
+        copies[dataset_id] == (dataset.accepted_version, dataset.accepted_rows)
+        for dataset_id, dataset in contract.datasets.items()
+    ):
+        print("The contract already accepts these copies.")
+        return 0
+    source_contract.accept(contract_file, copies)
+    print(f"Contract updated: {contract_file}")
+    return 0
+
+
+def _moment(version: int) -> str:
+    """A source version as a UTC time, to the second."""
+    moment = datetime.datetime.fromtimestamp(version, datetime.UTC)
+    return moment.strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
 def _clean(raw: Path, dest: Path) -> int:
