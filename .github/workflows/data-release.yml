@@ -215,7 +215,9 @@ jobs:
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
       # The branch and its commit are made through the API, so the checkout
-      # keeps no credentials and the commit is signed by GitHub.
+      # keeps no credentials and the commit is signed by GitHub. A run that
+      # repeats this step, after a failed one, reuses the branch and the pull
+      # request.
       - name: Open a pull request with the accepted copy
         if: >-
           steps.source.outputs.run == 'true' && env.PUBLISH == 'true'
@@ -226,13 +228,23 @@ jobs:
           URL: ${{ steps.publish.outputs.url }}
         run: |
           branch="data/$SNAPSHOT"
-          gh api "repos/$GH_REPO/git/refs" \
-            -f ref="refs/heads/$branch" -f sha="$GITHUB_SHA" > /dev/null
+          if ! gh api "repos/$GH_REPO/git/refs" \
+              -f ref="refs/heads/$branch" -f sha="$GITHUB_SHA" > /dev/null; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/heads/$branch" \
+              -f sha="$GITHUB_SHA" -F force=true > /dev/null
+          fi
           blob=$(gh api "repos/$GH_REPO/contents/$CONTRACT?ref=$GITHUB_SHA" --jq .sha)
           gh api -X PUT "repos/$GH_REPO/contents/$CONTRACT" \
             -f branch="$branch" -f sha="$blob" \
             -f message="Accept the source copy of $SNAPSHOT" \
             -f content="$(base64 -w0 "$CONTRACT")" > /dev/null
+          open=$(gh api "repos/$GH_REPO/pulls?head=${GH_REPO%%/*}:$branch&state=open" \
+            --jq '.[0].html_url // empty')
+          if [ -n "$open" ]; then
+            echo "The pull request is already open: $open" \
+              | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           {
             echo "The release [data-$SNAPSHOT]($URL) was published from a new"
             echo "copy of the source. This pull request records that copy as the"
@@ -243,6 +255,7 @@ jobs:
             cat accept.log
             echo '```'
           } > pr-body.md
-          gh pr create --base "$DEFAULT_BRANCH" --head "$branch" \
-            --title "Accept the source copy of $SNAPSHOT" --body-file pr-body.md \
-            | tee -a "$GITHUB_STEP_SUMMARY"
+          url=$(gh api "repos/$GH_REPO/pulls" -f base="$DEFAULT_BRANCH" \
+            -f head="$branch" -f title="Accept the source copy of $SNAPSHOT" \
+            -F body=@pr-body.md --jq .html_url)
+          echo "Opened $url" | tee -a "$GITHUB_STEP_SUMMARY"
