@@ -12,8 +12,8 @@ from typing import Any
 import duckdb
 
 from colombia_medicines_catalog import changes
-from colombia_medicines_catalog.contract import quote_text
 from colombia_medicines_catalog.export import MANIFEST
+from colombia_medicines_catalog.sql import quote_text
 
 
 def release_notes(folder: Path, note: str | None = None) -> str:

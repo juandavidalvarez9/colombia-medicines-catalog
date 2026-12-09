@@ -115,3 +115,15 @@ and versions follow [Semantic Versioning](https://semver.org/).
   the release: source, license and attribution, files, how the tables fit
   together, every column with its type and meaning, the date notes, how to
   read each format, and known problems.
+- `colmed search` with no release of its own downloads the newest published
+  release: only the files a search needs, about 7 MB, each checked against
+  its SHA-256, into the user's cache folder (`COLMED_CACHE` chooses another).
+  Later searches use the copy and download only a newer snapshot. Without
+  GitHub, the copy is used.
+- The README of the product: what it is, the search with one command, the
+  data releases, how it is made and tested, its limits and its licenses.
+
+### Removed
+
+- The template's sample pipeline: `colmed run`, its sample CSV files and its
+  CSV contract. The product checks its source with the source contract.

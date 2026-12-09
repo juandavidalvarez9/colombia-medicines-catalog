@@ -23,8 +23,6 @@ README = ROOT / "README.md"
 CHANGELOG = ROOT / "CHANGELOG.md"
 PYPROJECT = ROOT / "pyproject.toml"
 CHECK = "uv run poe check"
-# The template keeps the product README here; it becomes README.md.
-PRODUCT_README = ROOT / "scripts" / "product_readme.md"
 LINK = re.compile(r"\]\(([^)\s]+)\)")
 RELEASE_HEADING = re.compile(r"^## \[([^\]]+)\](?: - (\S+))?$", re.MULTILINE)
 
@@ -153,8 +151,7 @@ def test_readme_states_its_limits() -> None:
     "document", markdown_files(), ids=lambda path: str(path.relative_to(ROOT))
 )
 def test_relative_links_point_to_existing_files(document: Path) -> None:
-    # A file that becomes README.md is read from where it will be.
-    base = ROOT if document == PRODUCT_README else document.parent
+    base = document.parent
     targets = LINK.findall(document.read_text(encoding="utf-8"))
 
     broken = [

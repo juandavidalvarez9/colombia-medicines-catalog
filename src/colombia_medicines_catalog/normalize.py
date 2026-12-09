@@ -42,7 +42,7 @@ from typing import Any
 import duckdb
 
 from colombia_medicines_catalog import clean, source
-from colombia_medicines_catalog.contract import quote_name, quote_text
+from colombia_medicines_catalog.sql import quote_name, quote_text
 
 DEFAULT_SOURCE = clean.DEFAULT_DEST
 DEFAULT_DEST = Path("data", "normalized")
