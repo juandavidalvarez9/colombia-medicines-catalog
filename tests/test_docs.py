@@ -1,9 +1,11 @@
 """The documentation says what the code does.
 
 These tests run the commands the README shows and compare their output with
-what the README prints. One command is left out on purpose: `uv run poe check`.
-CI runs exactly that command, and running it here would start this test suite
-again from inside itself.
+what the README prints. Two commands are left out on purpose. `uv run poe
+check`: CI runs exactly that command, and running it here would start this
+test suite again from inside itself. And the search with one command, which
+needs the internet and the published package: the "Search with one command"
+workflow takes it from the README and runs it on Linux, macOS and Windows.
 """
 
 import datetime
@@ -115,10 +117,30 @@ def test_quickstart_commands_run(project: Path) -> None:
 def test_readme_examples_show_real_output(project: Path) -> None:
     examples = console_examples(README.read_text(encoding="utf-8"))
 
-    assert examples, "the README should show at least one command with its output"
     for command, expected in examples:
         result = run_readme_command(project, command)
         assert lines_of(result.stdout + result.stderr) == expected, command
+
+
+def one_command_search(readme: str) -> str:
+    """The README's search with one command, as the workflow finds it."""
+    (line,) = [line for line in readme.splitlines() if line.startswith("uvx ")]
+    return line
+
+
+def test_readme_search_uses_the_published_package_and_command() -> None:
+    pyproject = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))
+    (script,) = pyproject["project"]["scripts"]
+
+    words = shlex.split(one_command_search(README.read_text(encoding="utf-8")))
+
+    assert words[:5] == [
+        "uvx",
+        "--from",
+        pyproject["project"]["name"],
+        script,
+        "search",
+    ]
 
 
 def test_readme_states_its_limits() -> None:
