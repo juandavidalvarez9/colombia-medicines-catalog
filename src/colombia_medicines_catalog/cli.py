@@ -694,8 +694,13 @@ def _print_registration(group: search.Registration) -> None:
         if values:
             print("    " + " | ".join(values))
     own = group.own()
+    # Codes and statuses are padded so that the packages line up.
+    code_width = max(len(match.cum) for match in group.presentations)
+    status_width = max(len(match.estadocum or "-") for match in group.presentations)
     for match in group.presentations:
-        line = f"    {match.cum}  {match.estadocum or '-'}  {match.empaque or '-'}"
+        code = match.cum.ljust(code_width)
+        status = (match.estadocum or "-").ljust(status_width)
+        line = f"    {code}  {status}  {match.empaque or '-'}"
         extra = [getattr(match, name) or "-" for name in own]
         print(" | ".join([line, *extra]))
 

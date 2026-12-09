@@ -6,6 +6,21 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-08
+
+### Changed
+
+- `colmed search` and the search page group the matches by registration.
+  Each registration shows once its product, registration number, status,
+  form, active ingredients and holder, and below them its presentations
+  that match, each with its CUM code, status and package. A field that
+  differs between the presentations of a registration is shown on each of
+  them. The count says how many presentations and registrations match, and
+  `--limit` and the page's Show more count registrations.
+- The search page's data has `registro`, a number that the presentations of
+  one registration share, and its `meta.json` has the number of
+  registrations and the fields a registration shows once.
+
 ## [1.0.0] - 2026-12-08
 
 ### Added
@@ -137,5 +152,6 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - The template's sample pipeline: `colmed run`, its sample CSV files and its
   CSV contract. The product checks its source with the source contract.
 
-[Unreleased]: https://github.com/juandavidalvarez9/colombia-medicines-catalog/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/juandavidalvarez9/colombia-medicines-catalog/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/juandavidalvarez9/colombia-medicines-catalog/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/juandavidalvarez9/colombia-medicines-catalog/releases/tag/v1.0.0

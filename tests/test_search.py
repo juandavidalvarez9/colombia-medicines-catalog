@@ -331,21 +331,23 @@ def test_cli_leaves_out_a_line_whose_fields_all_differ(
     )
     second = replace(
         first,
-        cum="123-2",
+        cum="123-10",
         producto="PRODUCTO B",
         empaque="CAJA X 20",
         principios="DOS",
+        estadocum="Inactivo",
         titulares="LAB B",
     )
 
     cli._print_registration(Registration([first, second]))
 
-    # With no product name of its own, the registration goes by its number.
+    # With no product name of its own, the registration goes by its number;
+    # codes and statuses are padded so that the packages line up.
     assert capsys.readouterr().out == (
         "Expediente 123\n"
         "    INVIMA 1 | Vigente | TABLETA\n"
-        "    123-1  Activo  CAJA X 10 | PRODUCTO A | UNO | LAB A\n"
-        "    123-2  Activo  CAJA X 20 | PRODUCTO B | DOS | LAB B\n"
+        "    123-1   Activo    CAJA X 10 | PRODUCTO A | UNO | LAB A\n"
+        "    123-10  Inactivo  CAJA X 20 | PRODUCTO B | DOS | LAB B\n"
     )
 
 

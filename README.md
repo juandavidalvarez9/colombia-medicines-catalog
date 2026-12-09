@@ -32,21 +32,27 @@ You need only [uv](https://docs.astral.sh/uv/getting-started/installation/).
 Then this one command searches the newest published snapshot:
 
 ```console
-uvx --from colombia-medicines-catalog colmed search acetaminofen 500 --limit 2
+uvx --from colombia-medicines-catalog colmed search acetaminofen 500 --limit 1
 ```
 
 It prints:
 
 ```text
 Downloaded the published release data-2026-11-16 (7.0 MB) to ~/.cache/colombia-medicines-catalog/data-2026-11-16
-796 presentations match "acetaminofen 500":
-19935303-1  ACETAMINOFEN 500 MG
-    CAJA POR 2 TABLETAS EN 1 BLISTER PVC NCOLORO MAS PAPEL ALUMINIO POR 2 TABLETAS CADA UNO
-    ACETAMINOFEN | TABLETA | Vigente, Activo | AMERICAN GENERICS S.A.S. | INVIMA 2023M-0002317-R3
-19935303-2  ACETAMINOFEN 500 MG
-    CAJA POR 20 TABLETAS EN 2 BLISTER PVC INCOLORO MAS PAPEL ALUMINIO POR 10 TABLETAS CADA UNO
-    ACETAMINOFEN | TABLETA | Vigente, Activo | AMERICAN GENERICS S.A.S. | INVIMA 2023M-0002317-R3
-Showing the first 2 of 796; use --limit to see more.
+796 presentations in 122 registrations match "acetaminofen 500":
+
+ACETAMINOFEN 500 MG
+    INVIMA 2023M-0002317-R3 | Vigente | TABLETA
+    ACETAMINOFEN | AMERICAN GENERICS S.A.S.
+    19935303-1  Activo    CAJA POR 2 TABLETAS EN 1 BLISTER PVC NCOLORO MAS PAPEL ALUMINIO POR 2 TABLETAS CADA UNO
+    19935303-2  Activo    CAJA POR 20 TABLETAS EN 2 BLISTER PVC INCOLORO MAS PAPEL ALUMINIO POR 10 TABLETAS CADA UNO
+    19935303-3  Activo    CAJA POR 50 TABLETAS EN 5 BLISTER PVC INCOLORO MAS PAPEL ALUMINIO POR 10 TABLETAS CADA UNO
+    19935303-4  Activo    CAJA POR 100 TABLETAS EN 10 BLISTER PVC INCOLORO MAS PAPEL ALUMINIO POR 10 TABLETAS CADA UNO
+    19935303-5  Activo    CAJA POR 300 TABLETAS EN 30 BLISTER PVC INCOLORO MAS PAPEL ALUMINIO POR 10 TABLETAS CADA UNO
+    19935303-6  Inactivo  CAJA CON BLISTER TRANSPARENTE PVC/ALUMINIO POR 30 TABLETAS.
+    19935303-7  Inactivo  CAJA CON BLISTER TRANSPARENTE PVC/ALUMINIO POR 10 TABLETAS.
+
+Showing the first 1 of 122 registrations; use --limit to see more.
 ```
 
 - The first search downloads the files a search needs, about 7 MB, checks
@@ -57,7 +63,13 @@ Showing the first 2 of 796; use --limit to see more.
   accents do not matter. The search reads the product name, the registration
   number, the CUM code, the expediente, the active ingredients, the ATC codes
   and the companies.
-- Valid registrations come first, then active CUM codes.
+- The matches are grouped by registration. Each registration shows once its
+  product, registration number, status, form, active ingredients and holder;
+  below them come its presentations that match, each with its CUM code, its
+  status and its package. If the presentations of a registration differ in
+  one of those fields, each presentation shows its own value.
+- Valid registrations come first, then active CUM codes. `--limit` counts
+  registrations.
 
 ## Data releases
 
@@ -116,7 +128,7 @@ uv run colmed --version
 The last command prints:
 
 ```text
-colmed 1.0.0
+colmed 1.1.0
 ```
 
 `uv run colmed --help` lists every command.
@@ -134,9 +146,9 @@ colmed 1.0.0
   After each release, the "Publish to PyPI" workflow runs it again with the
   package from PyPI.
 - `uv run poe test-browser` opens the search page in headless Chrome and
-  checks that it finds the same presentations, in the same order, as
-  `colmed search`. The page is published only when these tests pass, on the
-  test data and on the published snapshot.
+  checks that it finds the same registrations, with the same presentations
+  in the same order, as `colmed search`. The page is published only when
+  these tests pass, on the test data and on the published snapshot.
 - [docs/benchmarks.md](https://github.com/juandavidalvarez9/colombia-medicines-catalog/blob/main/docs/benchmarks.md)
   has the time and peak memory of each step on the full source and on ten
   times its size, measured on a GitHub runner: 23.7 s and 206.8 s in all.
@@ -154,8 +166,8 @@ colmed 1.0.0
   is read every Monday.
 - The search compares words as they are written: it does not know synonyms
   or fix spelling. "paracetamol" does not find "ACETAMINOFEN".
-- There is one result per presentation, so a registration with many packages
-  fills the list.
+- A registration shows every presentation that matches, so one with many
+  packages makes a long entry: the largest registration has 301.
 - The first search needs the internet, and GitHub allows 60 requests an hour
   without a token; set `GITHUB_TOKEN` to have more.
 - The search page downloads about 7 MB and needs a recent browser: Chrome
