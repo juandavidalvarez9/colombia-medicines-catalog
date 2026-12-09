@@ -21,7 +21,11 @@ README = """# A product
 uvx --from colombia-medicines-catalog colmed search acetaminofen 500 --limit 2
 ```
 """
-GOOD = '796 presentations match "acetaminofen 500":\n19935303-1  ACETAMINOFEN 500 MG\n'
+GOOD = (
+    '796 presentations in 122 registrations match "acetaminofen 500":\n'
+    "\n"
+    "ACETAMINOFEN 500 MG\n"
+)
 
 
 def load() -> ModuleType:
@@ -164,7 +168,12 @@ def test_a_later_attempt_can_pass(fake_uvx: Path) -> None:
 
 
 def test_one_match_is_found_too(fake_uvx: Path) -> None:
-    answer(fake_uvx, "last", 0, '1 presentation matches "acetaminofen 500":\n')
+    answer(
+        fake_uvx,
+        "last",
+        0,
+        '1 presentation in 1 registration matches "acetaminofen 500":\n',
+    )
 
     assert readme_search.main([]) == 0
 

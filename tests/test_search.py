@@ -5,14 +5,22 @@ cleaning, normalization and export.
 """
 
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
 import duckdb
 import pytest
 
+from colombia_medicines_catalog import cli
 from colombia_medicines_catalog.cli import main
 from colombia_medicines_catalog.export import export_release
-from colombia_medicines_catalog.search import Match, SearchError, search
+from colombia_medicines_catalog.search import (
+    Match,
+    Registration,
+    SearchError,
+    search,
+    search_registrations,
+)
 
 from .catalog_data import build_normalized
 
@@ -162,6 +170,78 @@ def test_limit_keeps_the_first_matches_and_the_total(release: Path) -> None:
     assert codes(result.matches) == ["20325287-1", "20325287-2"]
 
 
+# Grouped by registration ------------------------------------------------------
+
+
+@pytest.mark.parametrize("text", ["s.a", "lidocaina", "union farma", "1980607"])
+def test_each_match_is_in_one_registration_in_search_order(
+    release: Path, text: str
+) -> None:
+    flat = codes(search(release, text, limit=1000).matches)
+
+    grouped = search_registrations(release, text, limit=1000)
+
+    groups = [codes(group.presentations) for group in grouped.groups]
+    # Every match, once.
+    assert sorted(cum for group in groups for cum in group) == sorted(flat)
+    # A registration comes where its first match came, and its presentations
+    # keep the order of the search.
+    firsts = [flat.index(group[0]) for group in groups]
+    assert firsts == sorted(firsts)
+    for group in groups:
+        positions = [flat.index(cum) for cum in group]
+        assert positions == sorted(positions)
+    assert (grouped.presentations, grouped.registrations) == (len(flat), len(groups))
+
+
+def test_presentations_of_one_registration_are_one_result(release: Path) -> None:
+    result = search_registrations(release, "lidocaina", limit=20)
+
+    assert (result.presentations, result.registrations) == (4, 1)
+    (group,) = result.groups
+    assert codes(group.presentations) == [f"20325287-{n}" for n in "1234"]
+
+
+def test_limit_counts_registrations(release: Path) -> None:
+    every = search_registrations(release, "s.a", limit=1000)
+
+    first = search_registrations(release, "s.a", limit=2)
+
+    assert first.groups == every.groups[:2]
+    assert (first.presentations, first.registrations) == (
+        every.presentations,
+        every.registrations,
+    )
+
+
+def test_what_all_presentations_share_belongs_to_the_registration(
+    release: Path,
+) -> None:
+    (group,) = search_registrations(release, "aspegic", limit=20).groups
+
+    # The two presentations spell the registration number two ways.
+    assert group.shared() == {
+        "producto": "ASPEGIC 500 MG INYECTABLE",
+        "principios": "ACETIL SALICILATO DE LISINA EQUIVALENTE A 500 MG DE ACIDO "
+        "ACETIL SALICILICO.",
+        "forma": "SOLUCION INYECTABLE",
+        "estadoregistro": "Vencido",
+        "titulares": "SANOFI - SYNTHELABO DE COLOMBIA S.A.",
+    }
+    assert group.own() == ("registrosanitario",)
+
+
+def test_no_match_is_no_registration(release: Path) -> None:
+    result = search_registrations(release, "zzz", limit=20)
+
+    assert (result.presentations, result.registrations, result.groups) == (0, 0, [])
+
+
+def test_grouped_search_refuses_what_the_search_refuses(release: Path) -> None:
+    with pytest.raises(SearchError, match="nothing to search for"):
+        search_registrations(release, "  ", limit=20)
+
+
 def test_text_is_taken_literally(release: Path) -> None:
     assert search(release, "' OR 1=1 --", limit=20).total == 0
     assert search(release, "_", limit=20).total == 0  # not a wildcard
@@ -206,30 +286,87 @@ def test_a_release_without_a_table_is_refused(release: Path, tmp_path: Path) -> 
 # The command -----------------------------------------------------------------------
 
 
-def test_cli_prints_each_match_on_three_lines(
+def test_cli_prints_each_registration_with_its_presentations(
     release: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert main(["search", "naropin", "--release", str(release)]) == 0
 
-    # The package line tells apart presentations of the same product.
     assert capsys.readouterr().out == (
-        '1 presentation matches "naropin":\n'
-        "214286-7  NAROPIN 1% (10 MG/ML).\n"
-        "    AMPOLLA DE POLIPROPILENO POR 10 ML. EN CAJA POR 30 AMPOLLAS\n"
-        "    CLORHIDRATO DE ROPIVACAINA | SOLUCION INYECTABLE | Vencido, Inactivo "
-        "| ASTRAZENECA UK LIMITED | INVIMA M- 007105\n"
+        '1 presentation in 1 registration matches "naropin":\n'
+        "\n"
+        "NAROPIN 1% (10 MG/ML).\n"
+        "    INVIMA M- 007105 | Vencido | SOLUCION INYECTABLE\n"
+        "    CLORHIDRATO DE ROPIVACAINA | ASTRAZENECA UK LIMITED\n"
+        "    214286-7  Inactivo  "
+        "AMPOLLA DE POLIPROPILENO POR 10 ML. EN CAJA POR 30 AMPOLLAS\n"
+    )
+
+
+def test_cli_shows_on_each_presentation_what_they_do_not_share(
+    release: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["search", "aspegic", "--release", str(release)]) == 0
+
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == '2 presentations in 1 registration match "aspegic":'
+    assert out[3] == "    Vencido | SOLUCION INYECTABLE"
+    assert out[5].startswith("    1980607-1  Inactivo  CAJA POR 1 FRASCO AMPOLLA")
+    assert out[5].endswith(" | M-008476 R1")
+    assert out[6].endswith(" | INVIMA M-008476-R1")
+
+
+def test_cli_leaves_out_a_line_whose_fields_all_differ(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    first = Match(
+        cum="123-1",
+        producto="PRODUCTO A",
+        empaque="CAJA X 10",
+        principios="UNO",
+        forma="TABLETA",
+        estadoregistro="Vigente",
+        estadocum="Activo",
+        titulares="LAB A",
+        registrosanitario="INVIMA 1",
+    )
+    second = replace(
+        first,
+        cum="123-10",
+        producto="PRODUCTO B",
+        empaque="CAJA X 20",
+        principios="DOS",
+        estadocum="Inactivo",
+        titulares="LAB B",
+    )
+
+    cli._print_registration(Registration([first, second]))
+
+    # With no product name of its own, the registration goes by its number;
+    # codes and statuses are padded so that the packages line up.
+    assert capsys.readouterr().out == (
+        "Expediente 123\n"
+        "    INVIMA 1 | Vigente | TABLETA\n"
+        "    123-1   Activo    CAJA X 10 | PRODUCTO A | UNO | LAB A\n"
+        "    123-10  Inactivo  CAJA X 20 | PRODUCTO B | DOS | LAB B\n"
     )
 
 
 def test_cli_joins_the_words_and_says_when_it_cuts_the_list(
     release: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    code = main(["search", "lidoject", "2%", "--release", str(release), "--limit", "1"])
+    code = main(["search", "s.a", "--release", str(release), "--limit", "1"])
 
     assert code == 0
+    every = search_registrations(release, "s.a", limit=1000)
     out = capsys.readouterr().out
-    assert out.startswith('4 presentations match "lidoject 2%":\n20325287-1  ')
-    assert out.endswith("Showing the first 1 of 4; use --limit to see more.\n")
+    assert out.startswith(
+        f"{every.presentations} presentations in {every.registrations} "
+        'registrations match "s.a":\n\n'
+    )
+    assert out.endswith(
+        f"Showing the first 1 of {every.registrations} registrations; "
+        "use --limit to see more.\n"
+    )
 
 
 def test_cli_reports_no_match(
@@ -263,7 +400,7 @@ def test_cli_reads_the_newest_release_by_default(
     monkeypatch.chdir(tmp_path)
 
     assert main(["search", "naropin"]) == 0
-    assert "214286-7  NAROPIN" in capsys.readouterr().out
+    assert "\n    214286-7  Inactivo  AMPOLLA" in capsys.readouterr().out
 
 
 def test_search_without_a_release_says_what_to_run(

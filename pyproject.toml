@@ -1,6 +1,6 @@
 [project]
 name = "colombia-medicines-catalog"
-version = "1.0.0"
+version = "1.1.0"
 description = "Search, download and check the CUM of INVIMA, Colombia's register of medicines."
 readme = "README.md"
 requires-python = ">=3.12"

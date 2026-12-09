@@ -16,7 +16,12 @@ import pytest
 from colombia_medicines_catalog import demo
 from colombia_medicines_catalog.cli import main
 from colombia_medicines_catalog.export import MANIFEST, export_release
-from colombia_medicines_catalog.search import COLUMNS, search
+from colombia_medicines_catalog.search import (
+    COLUMNS,
+    REGISTRATION_FIELDS,
+    search_registrations,
+    texts_query,
+)
 
 from .catalog_data import build_normalized
 
@@ -95,25 +100,49 @@ def test_data_has_one_row_per_presentation(site: Path, release: Path) -> None:
     rows = read_rows(site)
 
     assert len(rows) == presentations(release)
-    assert read_meta(site)["columns"] == [*COLUMNS, "texto"]
-    assert all(len(row) == len(COLUMNS) + 1 for row in rows)
+    assert read_meta(site)["columns"] == [*COLUMNS, "registro", "texto"]
+    assert all(len(row) == len(COLUMNS) + 2 for row in rows)
+
+
+def test_a_registration_has_one_number(site: Path, release: Path) -> None:
+    with duckdb.connect() as connection:
+        keys = dict(
+            connection.execute(
+                f"{texts_query(release)} "
+                "SELECT cum, (source_dataset, expediente) FROM textos"
+            ).fetchall()
+        )
+    numbers = {row[0]: row[-2] for row in read_rows(site)}
+
+    pairs = {(numbers[cum], keys[cum]) for cum in numbers}
+    # One number per registration, and one registration per number.
+    assert len(pairs) == len({number for number, _ in pairs})
+    assert len(pairs) == len({key for _, key in pairs})
+    assert sorted({number for number, _ in pairs}) == list(range(1, len(pairs) + 1))
 
 
 @pytest.mark.parametrize("text", SEARCHES)
 def test_rows_in_order_give_what_the_search_gives(
     site: Path, release: Path, text: str
 ) -> None:
-    """The page keeps the rows whose text contains every word, in file order.
+    """The page keeps the rows whose text contains every word, in file order,
+    and groups them by registration number, in the order it first meets them.
 
     Done here with DuckDB's own normalization of the words, it must give
-    the same matches, in the same order, as `colmed search`.
+    the same registrations, with the same presentations in the same order,
+    as `colmed search`.
     """
     words = [normalized(word) for word in text.split()]
     kept = [row for row in read_rows(site) if all(w in row[-1] for w in words)]
+    groups: dict[int, list[str]] = {}
+    for row in kept:
+        groups.setdefault(row[-2], []).append(row[0])
 
-    expected = search(release, text, limit=20)
-    assert len(kept) == expected.total
-    assert [row[0] for row in kept[:20]] == [m.cum for m in expected.matches]
+    expected = search_registrations(release, text, limit=demo.LIMIT)
+    assert (len(kept), len(groups)) == (expected.presentations, expected.registrations)
+    assert list(groups.values())[: demo.LIMIT] == [
+        [match.cum for match in group.presentations] for group in expected.groups
+    ]
 
 
 def test_searchable_text_is_lower_case_without_accents(site: Path) -> None:
@@ -131,7 +160,9 @@ def test_meta_tells_the_page_what_it_shows(site: Path, release: Path) -> None:
     assert meta == {
         "snapshot": manifest["snapshot"],
         "presentations": presentations(release),
-        "columns": [*COLUMNS, "texto"],
+        "registrations": len({row[-2] for row in read_rows(site)}),
+        "columns": [*COLUMNS, "registro", "texto"],
+        "registration_fields": list(REGISTRATION_FIELDS),
         "limit": demo.LIMIT,
         "license": manifest["license"],
         "attribution": manifest["attribution"],

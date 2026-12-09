@@ -27,7 +27,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 README = Path(__file__).resolve().parent.parent / "README.md"
-FOUND = re.compile(r'^[\d,]+ (presentations match|presentation matches) "')
+FOUND = re.compile(r'^[\d,]+ presentations? in [\d,]+ registrations? (match|matches) "')
 PAUSE_SECONDS = 30
 
 

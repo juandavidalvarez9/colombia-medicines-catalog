@@ -93,7 +93,7 @@ jobs:
         shell: bash
         run: |
           uv run colmed search acetaminofén 500 --limit 3 | tee search.log
-          grep -q "^[0-9]* presentations match " search.log
+          grep -q "^[0-9]* presentations in [0-9]* registrations match " search.log
           grep -q "ACETAMINOFEN" search.log
 
       - name: Show what was saved
