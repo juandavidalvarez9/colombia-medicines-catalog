@@ -6,6 +6,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-08
+
 ### Added
 
 - Project started from the data product template.
@@ -115,3 +117,25 @@ and versions follow [Semantic Versioning](https://semver.org/).
   the release: source, license and attribution, files, how the tables fit
   together, every column with its type and meaning, the date notes, how to
   read each format, and known problems.
+- `colmed search` with no release of its own downloads the newest published
+  release: only the files a search needs, about 7 MB, each checked against
+  its SHA-256, into the user's cache folder (`COLMED_CACHE` chooses another).
+  Later searches use the copy and download only a newer snapshot. Without
+  GitHub, the copy is used.
+- The README of the product: what it is, the search with one command, the
+  data releases, how it is made and tested, its limits and its licenses.
+- The "Search with one command" workflow runs the README's search as a
+  stranger would, on Linux, macOS and Windows, in an empty folder and with an
+  empty cache, using the wheel built from each change
+  (`scripts/readme_search.py`).
+- The "Publish to PyPI" workflow publishes the package when a release named
+  `v<version>` is published on GitHub, through PyPI's trusted publishing,
+  then runs the README's search again with the package from PyPI.
+
+### Removed
+
+- The template's sample pipeline: `colmed run`, its sample CSV files and its
+  CSV contract. The product checks its source with the source contract.
+
+[Unreleased]: https://github.com/juandavidalvarez9/colombia-medicines-catalog/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/juandavidalvarez9/colombia-medicines-catalog/releases/tag/v1.0.0

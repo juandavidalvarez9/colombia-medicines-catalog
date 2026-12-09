@@ -1,15 +1,37 @@
 [project]
 name = "colombia-medicines-catalog"
-version = "0.1.0"
-description = "Starting point for small, tested data products."
+version = "1.0.0"
+description = "Search, download and check the CUM of INVIMA, Colombia's register of medicines."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Juan David Alvarez Gamez" }]
+keywords = ["colombia", "invima", "cum", "medicines", "open data", "duckdb", "parquet"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: Healthcare Industry",
+    "Intended Audience :: Science/Research",
+    "Natural Language :: English",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Medical Science Apps.",
+    "Typing :: Typed",
+]
 dependencies = [
     "duckdb>=2.0.1",
 ]
+
+[project.urls]
+Homepage = "https://juandavidalvarez9.github.io/colombia-medicines-catalog/"
+Repository = "https://github.com/juandavidalvarez9/colombia-medicines-catalog"
+Data = "https://github.com/juandavidalvarez9/colombia-medicines-catalog/releases"
+Changelog = "https://github.com/juandavidalvarez9/colombia-medicines-catalog/blob/main/CHANGELOG.md"
+Issues = "https://github.com/juandavidalvarez9/colombia-medicines-catalog/issues"
 
 [project.scripts]
 colmed = "colombia_medicines_catalog.cli:main"

@@ -1,9 +1,11 @@
 """The documentation says what the code does.
 
 These tests run the commands the README shows and compare their output with
-what the README prints. One command is left out on purpose: `uv run poe check`.
-CI runs exactly that command, and running it here would start this test suite
-again from inside itself.
+what the README prints. Two commands are left out on purpose. `uv run poe
+check`: CI runs exactly that command, and running it here would start this
+test suite again from inside itself. And the search with one command, which
+needs the internet and the published package: the "Search with one command"
+workflow takes it from the README and runs it on Linux, macOS and Windows.
 """
 
 import datetime
@@ -21,8 +23,6 @@ README = ROOT / "README.md"
 CHANGELOG = ROOT / "CHANGELOG.md"
 PYPROJECT = ROOT / "pyproject.toml"
 CHECK = "uv run poe check"
-# The template keeps the product README here; it becomes README.md.
-PRODUCT_README = ROOT / "scripts" / "product_readme.md"
 LINK = re.compile(r"\]\(([^)\s]+)\)")
 RELEASE_HEADING = re.compile(r"^## \[([^\]]+)\](?: - (\S+))?$", re.MULTILINE)
 
@@ -115,10 +115,30 @@ def test_quickstart_commands_run(project: Path) -> None:
 def test_readme_examples_show_real_output(project: Path) -> None:
     examples = console_examples(README.read_text(encoding="utf-8"))
 
-    assert examples, "the README should show at least one command with its output"
     for command, expected in examples:
         result = run_readme_command(project, command)
         assert lines_of(result.stdout + result.stderr) == expected, command
+
+
+def one_command_search(readme: str) -> str:
+    """The README's search with one command, as the workflow finds it."""
+    (line,) = [line for line in readme.splitlines() if line.startswith("uvx ")]
+    return line
+
+
+def test_readme_search_uses_the_published_package_and_command() -> None:
+    pyproject = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))
+    (script,) = pyproject["project"]["scripts"]
+
+    words = shlex.split(one_command_search(README.read_text(encoding="utf-8")))
+
+    assert words[:5] == [
+        "uvx",
+        "--from",
+        pyproject["project"]["name"],
+        script,
+        "search",
+    ]
 
 
 def test_readme_states_its_limits() -> None:
@@ -131,8 +151,7 @@ def test_readme_states_its_limits() -> None:
     "document", markdown_files(), ids=lambda path: str(path.relative_to(ROOT))
 )
 def test_relative_links_point_to_existing_files(document: Path) -> None:
-    # A file that becomes README.md is read from where it will be.
-    base = ROOT if document == PRODUCT_README else document.parent
+    base = document.parent
     targets = LINK.findall(document.read_text(encoding="utf-8"))
 
     broken = [

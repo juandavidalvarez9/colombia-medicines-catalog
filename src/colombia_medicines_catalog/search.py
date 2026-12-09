@@ -21,7 +21,7 @@ from pathlib import Path
 import duckdb
 
 from colombia_medicines_catalog import export
-from colombia_medicines_catalog.contract import quote_text
+from colombia_medicines_catalog.sql import quote_text
 
 DEFAULT_RELEASES = export.DEFAULT_DEST
 NEEDED = ("registros", "presentaciones", "titulares", "composicion", "atc", "roles")

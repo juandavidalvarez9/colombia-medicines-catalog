@@ -4,10 +4,7 @@ import fnmatch
 import os
 import shutil
 import subprocess
-from collections.abc import Callable
 from pathlib import Path
-
-import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 # Files and folders that tools create. They are not part of the project.
@@ -31,27 +28,6 @@ def is_generated(path: Path, root: Path) -> bool:
         for part in path.relative_to(root).parts
         for pattern in GENERATED
     )
-
-
-CsvWriter = Callable[..., Path]
-
-
-@pytest.fixture
-def write_csv(tmp_path: Path) -> CsvWriter:
-    """Return a function that writes a small CSV file and returns its path."""
-
-    def write(
-        text: str,
-        *,
-        name: str = "input.csv",
-        encoding: str = "utf-8",
-        newline: str = "\n",
-    ) -> Path:
-        path = tmp_path / name
-        path.write_bytes(text.replace("\n", newline).encode(encoding))
-        return path
-
-    return write
 
 
 def copy_project(destination: Path) -> Path:

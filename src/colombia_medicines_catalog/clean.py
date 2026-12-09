@@ -40,8 +40,8 @@ from typing import Any
 import duckdb
 
 from colombia_medicines_catalog import download
-from colombia_medicines_catalog.contract import quote_name, quote_text
 from colombia_medicines_catalog.source_contract import SourceContract
+from colombia_medicines_catalog.sql import quote_name, quote_text
 
 DEFAULT_DEST = Path("data", "clean")
 OUTPUT = "clean.parquet"

@@ -1,4 +1,4 @@
-"""Starting point for small, tested data products."""
+"""The CUM of INVIMA, Colombia's register of medicines, as checked tables."""
 
 from importlib.metadata import version
 

@@ -1,7 +1,11 @@
 # 2. How input files are checked
 
 - **Date:** 2026-11-22
-- **Status:** accepted
+- **Status:** superseded. The template's sample pipeline that used this
+  contract was removed in version 1.0.0. The product checks its source with
+  the source contract instead (`source_contract.json`, see the data card),
+  which follows points 1 and 2: every column and type is listed, and every
+  problem is reported at once.
 
 ## Context
 
