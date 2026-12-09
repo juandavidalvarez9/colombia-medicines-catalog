@@ -67,8 +67,9 @@ class Match:
 
 
 COLUMNS = tuple(field.name for field in fields(Match))
-# A registration has these once, whatever its presentation: they differ
-# between the presentations of under 0.3% of registrations.
+# A registration has these once, whatever its presentation. In the snapshot
+# of 2026-11-16 the one that differs most between the presentations of a
+# registration is the holder, in 122 of 36,180 registrations (0.34%).
 REGISTRATION_FIELDS = (
     "producto",
     "registrosanitario",
