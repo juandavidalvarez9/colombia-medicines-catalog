@@ -219,5 +219,6 @@ def test_cli_demo_without_a_release_says_what_to_run(
     assert main(["demo"]) == 1
 
     assert capsys.readouterr().out == (
-        "No release in data/release; run `colmed export` first, or pass --release\n"
+        f"No release in {Path('data') / 'release'}; run `colmed export` first, "
+        "or pass --release\n"
     )
