@@ -639,7 +639,9 @@ def _release_notes(folder: Path, note: str | None) -> int:
 
 
 def _search(text: str, release: Path | None, limit: int) -> int:
-    if release is None and search.latest_release(search.DEFAULT_RELEASES) is None:
+    # A search with no words fails before anything is downloaded for it.
+    needs_download = text.split() and release is None
+    if needs_download and search.latest_release(search.DEFAULT_RELEASES) is None:
         try:
             release = _published_release()
         except fetch.FetchError as error:

@@ -328,3 +328,12 @@ def test_checksums_are_read_as_sha256sum_writes_them(tmp_path: Path) -> None:
     digest = hashlib.sha256(b"a").hexdigest()
 
     assert fetch.read_checksums(f"{digest}  a.parquet\n\n") == {"a.parquet": digest}
+
+
+def test_search_with_no_words_downloads_nothing(
+    github: FakeGitHub, stranger: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["search", "  "]) == 1
+
+    assert github.requests == []
+    assert "nothing to search for" in capsys.readouterr().out
