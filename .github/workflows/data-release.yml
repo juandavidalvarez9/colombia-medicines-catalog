@@ -51,6 +51,7 @@ jobs:
     permissions:
       contents: write # create the release, and the branch of the pull request
       pull-requests: write # open the pull request
+      actions: write # start the search demo workflow
     env:
       # Optional. Without it the requests share the anonymous limit.
       SOCRATA_APP_TOKEN: ${{ secrets.SOCRATA_APP_TOKEN }}
@@ -259,3 +260,10 @@ jobs:
             -f head="$branch" -f title="Accept the source copy of $SNAPSHOT" \
             -F body=@pr-body.md --jq .html_url)
           echo "Opened $url" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # A release made with this workflow's token starts no workflow by
+      # itself, so the demo is started by hand, the one way the token can.
+      - name: Rebuild the search demo with the new release
+        if: >-
+          !cancelled() && steps.publish.outcome == 'success'
+        run: gh workflow run demo.yml --ref "$DEFAULT_BRANCH"
