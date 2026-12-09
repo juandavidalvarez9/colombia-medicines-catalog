@@ -1,0 +1,121 @@
+name: Publish to PyPI
+
+# Publishes the package to PyPI when a release named v<version> is published
+# on GitHub, then runs the README's search with one command from PyPI, as a
+# stranger would, on Linux, macOS and Windows.
+#
+# PyPI trusts this workflow, in the environment "pypi", to publish the
+# package: no password or token is stored anywhere. Data releases, named
+# data-<date>, publish nothing here.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build and check the package
+    if: startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Check out the code of the release
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+
+      - name: Check that the release names the version in pyproject.toml
+        id: version
+        shell: bash
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(uv version --short)
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::The release is $TAG, but pyproject.toml says $version."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Build the wheel and the source archive
+        run: uv build --out-dir dist
+
+      - name: Check that the built wheel runs
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          wheel=(dist/*.whl)
+          printed=$(uv run --isolated --no-project --with "${wheel[0]}" colmed --version)
+          test "$printed" = "colmed $VERSION"
+
+      - name: Save the package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: publish to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/colombia-medicines-catalog/
+    permissions:
+      id-token: write # prove to PyPI that the package comes from here
+    steps:
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Get the package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: dist
+
+      - name: Publish
+        run: uv publish
+
+  search:
+    name: search from PyPI on ${{ matrix.os }}
+    needs: [build, publish]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out the README and the script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+
+      # A version just published can take a minute to show up on PyPI.
+      - name: Run the README's search with the published version
+        shell: bash
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: >-
+          uv run --no-project python scripts/readme_search.py
+          --from "colombia-medicines-catalog==$VERSION" --attempts 6

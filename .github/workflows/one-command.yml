@@ -1,0 +1,91 @@
+name: Search with one command
+
+# Runs the README's search with one command, as a stranger would, on Linux,
+# macOS and Windows: in an empty folder, with an empty cache, installing the
+# package with uvx. Here the package is the wheel built from this commit;
+# after a release, the "Publish to PyPI" workflow runs the same check with
+# the package on PyPI.
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/one-command.yml"
+      - "README.md"
+      - "pyproject.toml"
+      - "scripts/readme_search.py"
+      - "src/**"
+      - "uv.lock"
+  pull_request:
+    paths:
+      - ".github/workflows/one-command.yml"
+      - "README.md"
+      - "pyproject.toml"
+      - "scripts/readme_search.py"
+      - "src/**"
+      - "uv.lock"
+  # Run it by hand from the Actions tab.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build the wheel
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Build the wheel
+        run: uv build --wheel --out-dir dist
+
+      - name: Save the wheel
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wheel
+          path: dist/*.whl
+          if-no-files-found: error
+          retention-days: 7
+
+  search:
+    name: ${{ matrix.os }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    env:
+      # The search reads the list of releases from GitHub's API, which
+      # allows few requests without a token to a shared runner's address.
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out the README and the script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+
+      - name: Get the wheel
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wheel
+          path: dist
+
+      - name: Run the README's search with this wheel
+        shell: bash
+        run: |
+          wheel=(dist/*.whl)
+          uv run --no-project python scripts/readme_search.py --from "${wheel[0]}"

@@ -124,6 +124,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
   GitHub, the copy is used.
 - The README of the product: what it is, the search with one command, the
   data releases, how it is made and tested, its limits and its licenses.
+- The "Search with one command" workflow runs the README's search as a
+  stranger would, on Linux, macOS and Windows, in an empty folder and with an
+  empty cache, using the wheel built from each change
+  (`scripts/readme_search.py`).
+- The "Publish to PyPI" workflow publishes the package when a release named
+  `v<version>` is published on GitHub, through PyPI's trusted publishing,
+  then runs the README's search again with the package from PyPI.
 
 ### Removed
 

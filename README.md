@@ -128,6 +128,11 @@ colmed 1.0.0
   runs it on Ubuntu and Windows with Python 3.12, 3.13 and 3.14.
 - The tests that download run against a fake datos.gov.co, with the metadata
   recorded from the real one, and against a fake GitHub.
+- The "Search with one command" workflow runs the README's search as it is
+  written, as a stranger would: on Linux, macOS and Windows, in an empty
+  folder, with an empty cache, and with the package built from each change.
+  After each release, the "Publish to PyPI" workflow runs it again with the
+  package from PyPI.
 - `uv run poe test-browser` opens the search page in headless Chrome and
   checks that it finds the same presentations, in the same order, as
   `colmed search`. The page is published only when these tests pass, on the
