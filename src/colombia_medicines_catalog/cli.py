@@ -14,6 +14,7 @@ from colombia_medicines_catalog import (
     demo,
     download,
     export,
+    fetch,
     normalize,
     notes,
     search,
@@ -638,6 +639,14 @@ def _release_notes(folder: Path, note: str | None) -> int:
 
 
 def _search(text: str, release: Path | None, limit: int) -> int:
+    if release is None and search.latest_release(search.DEFAULT_RELEASES) is None:
+        try:
+            release = _published_release()
+        except fetch.FetchError as error:
+            print("The search could not run:")
+            for problem in error.problems:
+                print(f"  - {problem}")
+            return 1
     try:
         result = search.search(release, text, limit)
     except search.SearchError as error:
@@ -666,6 +675,27 @@ def _search(text: str, release: Path | None, limit: int) -> int:
     if result.total > shown:
         print(f"Showing the first {shown} of {result.total}; use --limit to see more.")
     return 0
+
+
+def _published_release() -> Path:
+    """A copy of the newest published release, saying on stderr which one."""
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    fetched = fetch.latest_published(fetch.cache_dir(), token=token)
+    if fetched.note:
+        print(fetched.note, file=sys.stderr)
+    if fetched.downloaded:
+        size = sum(path.stat().st_size for path in fetched.folder.iterdir())
+        print(
+            f"Downloaded the published release {fetched.tag} ({size / 1e6:.1f} MB) "
+            f"to {fetched.folder}",
+            file=sys.stderr,
+        )
+    else:
+        print(
+            f"Searching the published release {fetched.tag}, from {fetched.folder}",
+            file=sys.stderr,
+        )
+    return fetched.folder
 
 
 def _run(source: Path, dest: Path) -> int:

@@ -266,16 +266,18 @@ def test_cli_reads_the_newest_release_by_default(
     assert "214286-7  NAROPIN" in capsys.readouterr().out
 
 
-def test_cli_without_a_release_says_what_to_run(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+def test_search_without_a_release_says_what_to_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # The command downloads the published release instead: see test_fetch.py.
     monkeypatch.chdir(tmp_path)
 
-    assert main(["search", "naropin"]) == 1
-    assert capsys.readouterr().out == (
-        "The search could not run:\n"
-        f"  - no release in {Path('data', 'release')}; run `colmed export` "
-        "first, or pass --release\n"
+    with pytest.raises(SearchError) as error:
+        search(None, "naropin", limit=20)
+
+    assert error.value.problems == (
+        f"no release in {Path('data', 'release')}; run `colmed export` "
+        "first, or pass --release",
     )
 
 
