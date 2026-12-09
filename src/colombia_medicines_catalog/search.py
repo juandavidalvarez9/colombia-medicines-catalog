@@ -13,6 +13,12 @@ match almost every presentation.
 
 Valid registrations come first, then active CUM codes, then the product name
 and the presentations of each registration in number order.
+
+`search_registrations` groups the matches by registration (expediente): a
+registration comes where its first match came, with its matching
+presentations in the same order. What all of them share, such as the product
+or the holder, is the registration's; what differs, such as the package or
+the CUM status, is each presentation's.
 """
 
 from dataclasses import dataclass, fields
@@ -61,6 +67,45 @@ class Match:
 
 
 COLUMNS = tuple(field.name for field in fields(Match))
+# A registration has these once, whatever its presentation: they differ
+# between the presentations of under 0.3% of registrations.
+REGISTRATION_FIELDS = (
+    "producto",
+    "registrosanitario",
+    "principios",
+    "forma",
+    "estadoregistro",
+    "titulares",
+)
+
+
+@dataclass(frozen=True)
+class Registration:
+    """A registration that matches, with its presentations that match, in order."""
+
+    presentations: list[Match]
+
+    def shared(self) -> dict[str, str | None]:
+        """The registration's fields that all its presentations have alike."""
+        return {
+            name: getattr(self.presentations[0], name)
+            for name in REGISTRATION_FIELDS
+            if len({getattr(match, name) for match in self.presentations}) == 1
+        }
+
+    def own(self) -> tuple[str, ...]:
+        """The registration's fields that differ between its presentations."""
+        shared = self.shared()
+        return tuple(name for name in REGISTRATION_FIELDS if name not in shared)
+
+
+@dataclass(frozen=True)
+class GroupedResult:
+    """How many presentations and registrations match, and the first ones."""
+
+    presentations: int
+    registrations: int
+    groups: list[Registration]
 
 
 @dataclass(frozen=True)
@@ -78,6 +123,65 @@ def search(folder: Path | None, text: str, limit: int) -> SearchResult:
     `SearchError` when the text has no words, when there is no release, or
     when the release lacks a table the search needs.
     """
+    words, folder = _prepare(folder, text)
+    conditions = _conditions(words)
+    with duckdb.connect() as connection:
+        rows = connection.execute(
+            f"{texts_query(folder)} "
+            f"SELECT {', '.join(COLUMNS)}, count(*) OVER () "
+            f"FROM textos WHERE {conditions} ORDER BY {ORDER} LIMIT ?",
+            [*words, limit],
+        ).fetchall()
+    return SearchResult(
+        total=int(rows[0][-1]) if rows else 0,
+        matches=[Match(*row[:-1]) for row in rows],
+    )
+
+
+def search_registrations(folder: Path | None, text: str, limit: int) -> GroupedResult:
+    """The search, grouped by registration; `limit` counts registrations.
+
+    Raises `SearchError` as `search` does.
+    """
+    words, folder = _prepare(folder, text)
+    with duckdb.connect() as connection:
+        rows = connection.execute(
+            f"{texts_query(folder)}, "
+            "matched AS (SELECT *, "
+            f"row_number() OVER (ORDER BY {ORDER}) AS position "
+            f"FROM textos WHERE {_conditions(words)}), "
+            "registrations AS (SELECT source_dataset, expediente, "
+            "row_number() OVER (ORDER BY min(position)) AS rank "
+            "FROM matched GROUP BY ALL) "
+            f"SELECT {', '.join(COLUMNS)}, rank, "
+            "(SELECT count(*) FROM matched), (SELECT count(*) FROM registrations) "
+            "FROM matched JOIN registrations USING (source_dataset, expediente) "
+            "WHERE rank <= ? ORDER BY rank, position",
+            [*words, limit],
+        ).fetchall()
+    groups: dict[int, list[Match]] = {}
+    for row in rows:
+        groups.setdefault(row[len(COLUMNS)], []).append(Match(*row[: len(COLUMNS)]))
+    return GroupedResult(
+        presentations=int(rows[0][-2]) if rows else 0,
+        registrations=int(rows[0][-1]) if rows else 0,
+        groups=[Registration(presentations) for presentations in groups.values()],
+    )
+
+
+def latest_release(releases: Path) -> Path | None:
+    """The newest finished release folder, named after its snapshot date."""
+    found = [
+        folder
+        for folder in releases.glob("*")
+        if export.SNAPSHOT_NAME.fullmatch(folder.name)
+        and (folder / export.MANIFEST).is_file()
+    ]
+    return max(found, key=lambda folder: folder.name, default=None)
+
+
+def _prepare(folder: Path | None, text: str) -> tuple[list[str], Path]:
+    """The words of `text` and the release to search, or why there are none."""
     words = text.split()
     if not words:
         raise SearchError((EMPTY,))
@@ -93,32 +197,12 @@ def search(folder: Path | None, text: str, limit: int) -> SearchResult:
     missing = missing_tables(folder)
     if missing:
         raise SearchError(missing)
-
-    conditions = " AND ".join(
-        "contains(texto, lower(strip_accents(?)))" for _word in words
-    )
-    with duckdb.connect() as connection:
-        rows = connection.execute(
-            f"{texts_query(folder)} "
-            f"SELECT {', '.join(COLUMNS)}, count(*) OVER () "
-            f"FROM textos WHERE {conditions} ORDER BY {ORDER} LIMIT ?",
-            [*words, limit],
-        ).fetchall()
-    return SearchResult(
-        total=int(rows[0][-1]) if rows else 0,
-        matches=[Match(*row[:-1]) for row in rows],
-    )
+    return words, folder
 
 
-def latest_release(releases: Path) -> Path | None:
-    """The newest finished release folder, named after its snapshot date."""
-    found = [
-        folder
-        for folder in releases.glob("*")
-        if export.SNAPSHOT_NAME.fullmatch(folder.name)
-        and (folder / export.MANIFEST).is_file()
-    ]
-    return max(found, key=lambda folder: folder.name, default=None)
+def _conditions(words: list[str]) -> str:
+    """Every word must be in the searchable text, compared without accents."""
+    return " AND ".join("contains(texto, lower(strip_accents(?)))" for _word in words)
 
 
 def missing_tables(folder: Path) -> tuple[str, ...]:
@@ -134,7 +218,8 @@ def texts_query(folder: Path) -> str:
     """A WITH clause that defines `textos`: one row per presentation.
 
     Besides the columns of a `Match`, each row has `texto`, the searchable
-    text in lower case and without accents, and the columns `ORDER` needs.
+    text in lower case and without accents, the registration's key
+    (`source_dataset`, `expediente`), and the columns `ORDER` needs.
     """
 
     def table(name: str) -> str:
@@ -157,7 +242,8 @@ def texts_query(folder: Path) -> str:
         "string_agg(nombrerol, ' | ') AS companias "
         f"FROM {table('roles')} GROUP BY ALL), "
         "textos AS ("
-        f"SELECT {cum} AS cum, r.expedientecum, p.consecutivocum, p.producto, "
+        f"SELECT {cum} AS cum, source_dataset, expediente, r.expedientecum, "
+        "p.consecutivocum, p.producto, "
         "p.descripcioncomercial AS empaque, principios, r.formafarmaceutica AS forma, "
         "r.estadoregistro, p.estadocum, titulares, p.registrosanitario, "
         "lower(strip_accents(concat_ws(' | ', p.producto, p.registrosanitario, "

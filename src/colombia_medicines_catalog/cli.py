@@ -642,33 +642,62 @@ def _search(text: str, release: Path | None, limit: int) -> int:
                 print(f"  - {problem}")
             return 1
     try:
-        result = search.search(release, text, limit)
+        result = search.search_registrations(release, text, limit)
     except search.SearchError as error:
         print("The search could not run:")
         for problem in error.problems:
             print(f"  - {problem}")
         return 1
-    if not result.total:
+    if not result.presentations:
         print(f'No presentation matches "{text}".')
         return 0
-    noun = "presentation matches" if result.total == 1 else "presentations match"
-    print(f'{result.total} {noun} "{text}":')
-    for match in result.matches:
-        print(f"{match.cum}  {match.producto}")
-        print(f"    {match.empaque or '-'}")
-        status = f"{match.estadoregistro}, {match.estadocum}"
-        details = (
-            match.principios,
-            match.forma,
-            status,
-            match.titulares,
-            match.registrosanitario,
+    print(f'{_counted(result)} "{text}":')
+    for group in result.groups:
+        print()
+        _print_registration(group)
+    shown = len(result.groups)
+    if result.registrations > shown:
+        print()
+        print(
+            f"Showing the first {shown} of {result.registrations} registrations; "
+            "use --limit to see more."
         )
-        print("    " + " | ".join(detail or "-" for detail in details))
-    shown = len(result.matches)
-    if result.total > shown:
-        print(f"Showing the first {shown} of {result.total}; use --limit to see more.")
     return 0
+
+
+def _counted(result: search.GroupedResult) -> str:
+    """How many presentations and registrations match, in words."""
+    presentations = "presentation" if result.presentations == 1 else "presentations"
+    registrations = "registration" if result.registrations == 1 else "registrations"
+    verb = "matches" if result.presentations == 1 else "match"
+    return (
+        f"{result.presentations} {presentations} in "
+        f"{result.registrations} {registrations} {verb}"
+    )
+
+
+def _print_registration(group: search.Registration) -> None:
+    """The registration once, then one line per presentation.
+
+    A field goes on the registration's lines only when all its presentations
+    have it alike; otherwise each presentation line ends with its own value.
+    """
+    shared = group.shared()
+    first = group.presentations[0]
+    expediente = first.cum.split("-")[0]
+    print(shared.get("producto") or f"Expediente {expediente}")
+    for names in (
+        ("registrosanitario", "estadoregistro", "forma"),
+        ("principios", "titulares"),
+    ):
+        values = [shared[name] or "-" for name in names if name in shared]
+        if values:
+            print("    " + " | ".join(values))
+    own = group.own()
+    for match in group.presentations:
+        line = f"    {match.cum}  {match.estadocum or '-'}  {match.empaque or '-'}"
+        extra = [getattr(match, name) or "-" for name in own]
+        print(" | ".join([line, *extra]))
 
 
 def _published_release() -> Path:

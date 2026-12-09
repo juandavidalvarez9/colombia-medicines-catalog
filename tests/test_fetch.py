@@ -248,7 +248,7 @@ def test_search_with_no_release_downloads_the_published_one(
     assert main(["search", "naropin"]) == 0
 
     captured = capsys.readouterr()
-    assert "214286-7  NAROPIN" in captured.out
+    assert "\n    214286-7  Inactivo  AMPOLLA" in captured.out
     size = sum(path.stat().st_size for path in (stranger / "data-2026-11-16").iterdir())
     assert captured.err == (
         f"Downloaded the published release data-2026-11-16 ({size / 1e6:.1f} MB) "
