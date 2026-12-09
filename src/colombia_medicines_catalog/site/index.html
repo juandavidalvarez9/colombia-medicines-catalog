@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Colombian medicines catalog: search the CUM</title>
+    <meta name="description" content="Search the Código Único de Medicamentos (CUM) of INVIMA by product, active ingredient, code or company.">
+    <!-- No icon file: an empty one stops the browser asking for one. -->
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="style.css">
+    <script type="module" src="app.js"></script>
+  </head>
+  <body data-state="loading">
+    <header>
+      <h1>Colombian medicines catalog</h1>
+      <p class="lead">
+        Search the <span lang="es">Código Único de Medicamentos</span> (CUM)
+        of INVIMA by product, active ingredient, code or company. Accents and
+        case do not matter.
+      </p>
+    </header>
+
+    <main>
+      <form id="search" role="search">
+        <label for="text">Search</label>
+        <div class="row">
+          <input id="text" name="q" type="search" autocomplete="off"
+                 spellcheck="false" placeholder="acetaminofen 500" disabled>
+          <button type="submit" disabled>Search</button>
+        </div>
+      </form>
+      <p id="status" role="status" aria-live="polite">Loading the catalog…</p>
+      <ol id="results"></ol>
+      <button id="more" type="button" hidden>Show more</button>
+      <noscript><p>This search needs JavaScript.</p></noscript>
+    </main>
+
+    <footer>
+      <p>
+        Data: the snapshot of <span id="snapshot">…</span>, from the release
+        <a id="release" href="#">…</a>.
+        <span id="attribution"></span>
+        License: <a id="license" href="#">…</a>.
+      </p>
+      <p>
+        This page is not official INVIMA information and is not medical
+        advice. Check a medicine with INVIMA before you rely on it.
+      </p>
+      <p><a id="repository" href="#">Source code, data and how it is made</a></p>
+    </footer>
+  </body>
+</html>

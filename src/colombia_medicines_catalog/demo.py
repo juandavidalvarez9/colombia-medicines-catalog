@@ -1,0 +1,112 @@
+"""The search demo: a static site that searches one release in the browser.
+
+`build_site` writes the page (index.html, app.js, style.css) and its data:
+
+- data/presentaciones.ndjson.gz: one JSON array per line and presentation,
+  with the columns of a search match and `texto`, the searchable text in
+  lower case and without accents. The lines are in the order of the search,
+  so the page shows the first lines that match, as `colmed search` does.
+- data/meta.json: the snapshot, the row count, the columns, the license and
+  the attribution, and the links the page shows.
+
+Both are made by the same queries as `colmed search`, so the page and the
+command find the same presentations, in the same order. The browser cannot
+read the files of a GitHub release from another site, so the site carries
+its own copy of the data.
+"""
+
+import gzip
+import json
+import shutil
+from dataclasses import dataclass
+from importlib.resources import files
+from pathlib import Path
+
+import duckdb
+
+from colombia_medicines_catalog import export, search
+
+REPOSITORY = "https://github.com/juandavidalvarez9/colombia-medicines-catalog"
+DEFAULT_DEST = Path("data") / "demo"
+DATA = "data"
+ROWS = "presentaciones.ndjson.gz"
+META = "meta.json"
+PAGE = ("index.html", "app.js", "style.css")
+LIMIT = 20  # presentations the page shows at first, as `colmed search` does
+
+
+class DemoError(Exception):
+    """The demo site could not be built."""
+
+    def __init__(self, problems: tuple[str, ...]) -> None:
+        super().__init__("; ".join(problems))
+        self.problems = problems
+
+
+@dataclass(frozen=True)
+class DemoReport:
+    """What a built site holds."""
+
+    folder: Path
+    snapshot: str
+    presentations: int
+    data_bytes: int
+
+
+def build_site(release: Path, dest: Path) -> DemoReport:
+    """Write the demo site for the release at `release` to `dest`.
+
+    The site is written next to `dest` and then put in its place, so `dest`
+    is either the old site or the whole new one. Raises `DemoError` when the
+    release lacks a table that the search needs.
+    """
+    missing = search.missing_tables(release)
+    if missing:
+        raise DemoError(missing)
+    manifest = json.loads((release / export.MANIFEST).read_text(encoding="utf-8"))
+    columns = [*search.COLUMNS, "texto"]
+
+    work = dest.with_name(f"{dest.name}.tmp")
+    shutil.rmtree(work, ignore_errors=True)
+    (work / DATA).mkdir(parents=True)
+    page = files("colombia_medicines_catalog") / "site"
+    for name in PAGE:
+        (work / name).write_bytes((page / name).read_bytes())
+
+    with duckdb.connect() as connection:
+        rows = connection.execute(
+            f"{search.texts_query(release)} "
+            f"SELECT {', '.join(columns)} FROM textos ORDER BY {search.ORDER}"
+        ).fetchall()
+    # mtime=0 and no file name keep the bytes the same for the same release.
+    with (
+        (work / DATA / ROWS).open("wb") as raw,
+        gzip.GzipFile(fileobj=raw, mode="wb", filename="", mtime=0) as packed,
+    ):
+        for row in rows:
+            line = json.dumps(list(row), ensure_ascii=False, separators=(",", ":"))
+            packed.write(line.encode("utf-8") + b"\n")
+
+    snapshot = manifest["snapshot"]
+    meta = {
+        "snapshot": snapshot,
+        "presentations": len(rows),
+        "columns": columns,
+        "limit": LIMIT,
+        "license": manifest["license"],
+        "attribution": manifest["attribution"],
+        "release_url": f"{REPOSITORY}/releases/tag/data-{snapshot}",
+        "repository": REPOSITORY,
+    }
+    (work / DATA / META).write_text(
+        json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+
+    shutil.rmtree(dest, ignore_errors=True)
+    work.rename(dest)
+    return DemoReport(
+        folder=dest,
+        snapshot=snapshot,
+        presentations=len(rows),
+        data_bytes=(dest / DATA / ROWS).stat().st_size,
+    )
