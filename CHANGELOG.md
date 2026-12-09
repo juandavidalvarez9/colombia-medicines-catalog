@@ -88,6 +88,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
   tables keep their shape. The "Benchmark" workflow runs it on the full data;
   the committed report comes from that run. It replaces the template's
   benchmark of its sample pipeline.
+- A search demo: a page that searches the newest data release in the
+  browser, as `colmed search` does, and finds the same presentations in the
+  same order. `colmed demo` builds it from a release; the "Search demo"
+  workflow tests it in headless Chrome, on the test release and on the
+  published one, and publishes it on GitHub Pages only when the tests pass.
+  The "Data release" workflow starts it after each new snapshot.
+- `uv run poe test-browser` runs the demo's browser tests, which need
+  Google Chrome. They are left out of `uv run poe check`.
 - The "Data release" workflow publishes each new snapshot as a GitHub
   release named `data-<snapshot>`, with the release files and notes, compared
   with the previous published release. Every Monday it first reads only the

@@ -11,6 +11,7 @@ from pathlib import Path
 from colombia_medicines_catalog import (
     __version__,
     clean,
+    demo,
     download,
     export,
     normalize,
@@ -215,6 +216,26 @@ def build_parser() -> argparse.ArgumentParser:
         "folder", type=Path, help="release folder, such as data/release/2026-11-16"
     )
 
+    demo_parser = commands.add_parser(
+        "demo",
+        help="build the search demo, a static site, from a release",
+        description=(
+            "Build the search demo from a release: a page that searches the "
+            "release in the browser, as `colmed search` does, and its data."
+        ),
+    )
+    demo_parser.add_argument(
+        "--release",
+        type=Path,
+        help=f"release folder (default: the newest in {search.DEFAULT_RELEASES})",
+    )
+    demo_parser.add_argument(
+        "--dest",
+        type=Path,
+        default=demo.DEFAULT_DEST,
+        help=f"folder to write the site to (default: {demo.DEFAULT_DEST})",
+    )
+
     notes_parser = commands.add_parser(
         "release-notes",
         help="print the release notes of a release folder",
@@ -294,6 +315,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _export(args.normalized, args.dest, args.card, args.previous)
     if args.command == "check-release":
         return _check_release(args.folder)
+    if args.command == "demo":
+        return _demo(args.release, args.dest)
     if args.command == "release-notes":
         return _release_notes(args.folder, args.note)
     if args.command == "search":
@@ -575,6 +598,31 @@ def _check_release(folder: Path) -> int:
             print(f"  - {problem}")
         return 1
     print(RELEASE_OK)
+    return 0
+
+
+def _demo(release: Path | None, dest: Path) -> int:
+    if release is None:
+        release = search.latest_release(search.DEFAULT_RELEASES)
+    if release is None:
+        print(
+            f"No release in {search.DEFAULT_RELEASES}; run `colmed export` first, "
+            "or pass --release"
+        )
+        return 1
+    try:
+        report = demo.build_site(release, dest)
+    except demo.DemoError as error:
+        print("The search demo could not be built:")
+        for problem in error.problems:
+            print(f"  - {problem}")
+        return 1
+    print(f"Search demo for the snapshot of {report.snapshot} written to {dest}")
+    print(
+        f"  {report.presentations:,} presentations, "
+        f"data {report.data_bytes / 1e6:.1f} MB"
+    )
+    print(f"  Try it: uv run python -m http.server --directory {dest}")
     return 0
 
 

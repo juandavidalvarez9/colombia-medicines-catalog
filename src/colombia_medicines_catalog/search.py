@@ -15,7 +15,7 @@ Valid registrations come first, then active CUM codes, then the product name
 and the presentations of each registration in number order.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from pathlib import Path
 
 import duckdb
@@ -25,6 +25,12 @@ from colombia_medicines_catalog.contract import quote_text
 
 DEFAULT_RELEASES = export.DEFAULT_DEST
 NEEDED = ("registros", "presentaciones", "titulares", "composicion", "atc", "roles")
+# The order of the matches: valid registrations first, then active CUM codes,
+# then the product name and the presentations of each registration in order.
+ORDER = (
+    "estadoregistro IS DISTINCT FROM 'Vigente', estadocum IS DISTINCT FROM "
+    "'Activo', producto, expedientecum, try_cast(consecutivocum AS BIGINT), cum"
+)
 EMPTY = (
     "nothing to search for; write at least one word, such as "
     "`colmed search acetaminofen`"
@@ -54,6 +60,9 @@ class Match:
     registrosanitario: str | None
 
 
+COLUMNS = tuple(field.name for field in fields(Match))
+
+
 @dataclass(frozen=True)
 class SearchResult:
     """How many presentations match, and the first ones, in order."""
@@ -81,26 +90,18 @@ def search(folder: Path | None, text: str, limit: int) -> SearchResult:
                 "or pass --release",
             )
         )
-    missing = [
-        f"no {name}.parquet in {folder}"
-        for name in NEEDED
-        if not (folder / f"{name}.parquet").is_file()
-    ]
+    missing = missing_tables(folder)
     if missing:
-        raise SearchError(tuple(missing))
+        raise SearchError(missing)
 
     conditions = " AND ".join(
         "contains(texto, lower(strip_accents(?)))" for _word in words
     )
     with duckdb.connect() as connection:
         rows = connection.execute(
-            f"{_texts(folder)} "
-            "SELECT cum, producto, empaque, principios, forma, estadoregistro, "
-            "estadocum, titulares, registrosanitario, count(*) OVER () "
-            f"FROM textos WHERE {conditions} "
-            "ORDER BY estadoregistro IS DISTINCT FROM 'Vigente', "
-            "estadocum IS DISTINCT FROM 'Activo', producto, expedientecum, "
-            "try_cast(consecutivocum AS BIGINT), cum LIMIT ?",
+            f"{texts_query(folder)} "
+            f"SELECT {', '.join(COLUMNS)}, count(*) OVER () "
+            f"FROM textos WHERE {conditions} ORDER BY {ORDER} LIMIT ?",
             [*words, limit],
         ).fetchall()
     return SearchResult(
@@ -120,8 +121,21 @@ def latest_release(releases: Path) -> Path | None:
     return max(found, key=lambda folder: folder.name, default=None)
 
 
-def _texts(folder: Path) -> str:
-    """A WITH clause that defines `textos`: one row per presentation."""
+def missing_tables(folder: Path) -> tuple[str, ...]:
+    """What the release at `folder` lacks for a search, if anything."""
+    return tuple(
+        f"no {name}.parquet in {folder}"
+        for name in NEEDED
+        if not (folder / f"{name}.parquet").is_file()
+    )
+
+
+def texts_query(folder: Path) -> str:
+    """A WITH clause that defines `textos`: one row per presentation.
+
+    Besides the columns of a `Match`, each row has `texto`, the searchable
+    text in lower case and without accents, and the columns `ORDER` needs.
+    """
 
     def table(name: str) -> str:
         return f"read_parquet({quote_text(str(folder / f'{name}.parquet'))})"
