@@ -3,16 +3,19 @@
 `build_site` writes the page (index.html, app.js, style.css) and its data:
 
 - data/presentaciones.ndjson.gz: one JSON array per line and presentation,
-  with the columns of a search match and `texto`, the searchable text in
-  lower case and without accents. The lines are in the order of the search,
-  so the page shows the first lines that match, as `colmed search` does.
-- data/meta.json: the snapshot, the row count, the columns, the license and
-  the attribution, and the links the page shows.
+  with the columns of a search match, `registro`, a number that the
+  presentations of one registration share, and `texto`, the searchable text
+  in lower case and without accents. The lines are in the order of the
+  search, so the page groups the lines that match by `registro`, in the
+  order it first meets them, as `colmed search` does.
+- data/meta.json: the snapshot, the counts, the columns, the fields that a
+  registration shows once, the license and the attribution, and the links
+  the page shows.
 
 Both are made by the same queries as `colmed search`, so the page and the
-command find the same presentations, in the same order. The browser cannot
-read the files of a GitHub release from another site, so the site carries
-its own copy of the data.
+command find the same registrations and presentations, in the same order.
+The browser cannot read the files of a GitHub release from another site, so
+the site carries its own copy of the data.
 """
 
 import gzip
@@ -32,7 +35,7 @@ DATA = "data"
 ROWS = "presentaciones.ndjson.gz"
 META = "meta.json"
 PAGE = ("index.html", "app.js", "style.css")
-LIMIT = 20  # presentations the page shows at first, as `colmed search` does
+LIMIT = 20  # registrations the page shows at first, as `colmed search` does
 
 
 class DemoError(Exception):
@@ -64,7 +67,7 @@ def build_site(release: Path, dest: Path) -> DemoReport:
     if missing:
         raise DemoError(missing)
     manifest = json.loads((release / export.MANIFEST).read_text(encoding="utf-8"))
-    columns = [*search.COLUMNS, "texto"]
+    columns = [*search.COLUMNS, "registro", "texto"]
 
     work = dest.with_name(f"{dest.name}.tmp")
     shutil.rmtree(work, ignore_errors=True)
@@ -74,9 +77,18 @@ def build_site(release: Path, dest: Path) -> DemoReport:
         (work / name).write_bytes((page / name).read_bytes())
 
     with duckdb.connect() as connection:
+        # A registration's number is its place among the registrations, in
+        # the order the search first meets them.
         rows = connection.execute(
-            f"{search.texts_query(release)} "
-            f"SELECT {', '.join(columns)} FROM textos ORDER BY {search.ORDER}"
+            f"{search.texts_query(release)}, "
+            "ordered AS (SELECT *, "
+            f"row_number() OVER (ORDER BY {search.ORDER}) AS position "
+            "FROM textos), "
+            "firsts AS (SELECT source_dataset, expediente, "
+            "row_number() OVER (ORDER BY min(position)) AS registro "
+            "FROM ordered GROUP BY ALL) "
+            f"SELECT {', '.join(columns)} FROM ordered "
+            "JOIN firsts USING (source_dataset, expediente) ORDER BY position"
         ).fetchall()
     # mtime=0 and no file name keep the bytes the same for the same release.
     with (
@@ -91,7 +103,9 @@ def build_site(release: Path, dest: Path) -> DemoReport:
     meta = {
         "snapshot": snapshot,
         "presentations": len(rows),
+        "registrations": len({row[-2] for row in rows}),
         "columns": columns,
+        "registration_fields": list(search.REGISTRATION_FIELDS),
         "limit": LIMIT,
         "license": manifest["license"],
         "attribution": manifest["attribution"],
