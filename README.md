@@ -116,7 +116,7 @@ uv run colmed --version
 The last command prints:
 
 ```text
-colmed 0.1.0
+colmed 1.0.0
 ```
 
 `uv run colmed --help` lists every command.

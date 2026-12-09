@@ -6,6 +6,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-08
+
 ### Added
 
 - Project started from the data product template.
@@ -127,3 +129,6 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 - The template's sample pipeline: `colmed run`, its sample CSV files and its
   CSV contract. The product checks its source with the source contract.
+
+[Unreleased]: https://github.com/juandavidalvarez9/colombia-medicines-catalog/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/juandavidalvarez9/colombia-medicines-catalog/releases/tag/v1.0.0
