@@ -24,6 +24,12 @@ from .fake_socrata import PAGE_ROWS, FakeSocrata, Run, make_rows, serve
 
 VIEWS = Path(__file__).parent / "data" / "socrata" / "views"
 VIGENTES = DATASETS[0]
+ACCEPTED = {  # the version and rows of each copy of 2026-11-16
+    "i7cb-raxc": (1794831203, 156281),
+    "vgr4-gemg": (1794831516, 115),
+    "vwwf-4ftk": (1794831509, 156805),
+    "spzp-dfuc": (1794831581, 114444),
+}
 
 
 def recorded_metadata(dataset_id: str) -> dict[str, object]:
@@ -58,7 +64,21 @@ def with_columns(
 
 @pytest.fixture
 def contract() -> SourceContract:
-    return load_contract()
+    """The real contract, with the copies of 2026-11-16 as the accepted ones.
+
+    They are fixed here because the accepted copies in the real contract change
+    with every data release.
+    """
+    real = load_contract()
+    datasets = {
+        dataset_id: dataclasses.replace(
+            dataset,
+            accepted_version=ACCEPTED[dataset_id][0],
+            accepted_rows=ACCEPTED[dataset_id][1],
+        )
+        for dataset_id, dataset in real.datasets.items()
+    }
+    return dataclasses.replace(real, datasets=datasets)
 
 
 @pytest.fixture
@@ -113,18 +133,14 @@ def test_contract_columns_are_the_recorded_columns_and_types(
     ]
 
 
-def test_contract_accepts_the_download_of_2026_11_16(contract: SourceContract) -> None:
-    accepted = {
-        dataset_id: (dataset.accepted_version, dataset.accepted_rows)
-        for dataset_id, dataset in contract.datasets.items()
-    }
+def test_contract_accepts_one_copy_of_each_dataset() -> None:
+    # Not the `contract` fixture: this checks the numbers in the real file,
+    # which never go back to a copy older than the first one.
+    contract = load_contract()
 
-    assert accepted == {
-        "i7cb-raxc": (1794831203, 156281),
-        "vgr4-gemg": (1794831516, 115),
-        "vwwf-4ftk": (1794831509, 156805),
-        "spzp-dfuc": (1794831581, 114444),
-    }
+    for dataset_id, dataset in contract.datasets.items():
+        assert dataset.accepted_version >= ACCEPTED[dataset_id][0]
+        assert dataset.accepted_rows > 0
     assert contract.max_row_change == 0.10
     assert contract.small_dataset_rows == 1000
 

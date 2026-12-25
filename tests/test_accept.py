@@ -20,7 +20,7 @@ from colombia_medicines_catalog.source_contract import CONTRACT_FILE, load_contr
 from .fake_socrata import FakeSocrata, serve
 
 NEW_VERSION = 1797423203  # 2026-12-16 12:13:23 UTC
-OLD_VERSIONS = {  # the versions in the real contract, all of 2026-11-16
+OLD_VERSIONS = {  # the versions these tests start from, all of 2026-11-16
     "i7cb-raxc": 1794831203,
     "vgr4-gemg": 1794831516,
     "vwwf-4ftk": 1794831509,
@@ -38,15 +38,16 @@ def socrata() -> Iterator[FakeSocrata]:
 
 @pytest.fixture
 def contract_file(tmp_path: Path) -> Path:
-    """The real contract, with accepted row counts that fit the test copies.
+    """The real contract, with accepted copies that fit the test copies.
 
-    The 10% rule applies from 10 accepted rows, instead of 1,000, so it also
-    applies to these small copies.
+    The accepted versions are fixed here because the ones in the real contract
+    change with every data release. The 10% rule applies from 10 accepted
+    rows, instead of 1,000, so it also applies to these small copies.
     """
     data = json.loads(CONTRACT_FILE.read_text(encoding="utf-8"))
     data["small_dataset_rows"] = 10
-    for dataset in data["datasets"].values():
-        dataset["accepted"]["rows"] = COPY_ROWS
+    for dataset_id, dataset in data["datasets"].items():
+        dataset["accepted"] = {"version": OLD_VERSIONS[dataset_id], "rows": COPY_ROWS}
     path = tmp_path / "source_contract.json"
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     return path
