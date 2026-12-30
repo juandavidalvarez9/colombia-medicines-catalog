@@ -8,9 +8,18 @@
     <!-- No icon file: an empty one stops the browser asking for one. -->
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="style.css">
+    <!-- The menu that the products share. Its files are in the repository
+         juandavidalvarez9.github.io. Without them, the links below stay. -->
+    <link rel="stylesheet" href="/menu.css">
+    <script type="module" src="/menu.js"></script>
     <script type="module" src="app.js"></script>
   </head>
   <body data-state="loading">
+    <nav class="portfolio-menu" aria-label="Products">
+      <a href="https://juandavidalvarez9.github.io/">Juan David Alvarez Gamez</a>
+      <a href="https://juandavidalvarez9.github.io/colombia-medicines-catalog/" aria-current="page">Medicines catalog</a>
+    </nav>
+
     <header>
       <h1>Colombian medicines catalog</h1>
       <p class="lead">

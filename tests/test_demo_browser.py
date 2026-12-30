@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from playwright.sync_api import Browser, Page, sync_playwright
+from playwright.sync_api import Browser, Page, Route, sync_playwright
 
 from colombia_medicines_catalog import demo
 from colombia_medicines_catalog.export import export_release
@@ -106,9 +106,16 @@ def browser() -> Iterator[Browser]:
         launched.close()
 
 
+def answer_empty(route: Route) -> None:
+    script = route.request.url.endswith(".js")
+    route.fulfill(content_type="text/javascript" if script else "text/css", body="")
+
+
 @pytest.fixture
 def page(browser: Browser, address: str) -> Iterator[Page]:
     context = browser.new_context()
+    # The shared menu is published by another repository, so it is not here.
+    context.route(f"{address}menu.*", answer_empty)
     opened = context.new_page()
     problems: list[str] = []
     opened.on("pageerror", lambda error: problems.append(str(error)))
@@ -267,6 +274,16 @@ def test_the_last_registrations_hide_show_more(
     assert shown(page) == expected(result)
     assert page.is_hidden("#more")
     assert "Showing" not in page.inner_text("#status")
+
+
+def test_page_links_to_the_portal_without_the_shared_menu(
+    page: Page, address: str
+) -> None:
+    open_page(page, address)
+
+    links = page.locator(".portfolio-menu a")
+    assert links.all_inner_texts() == ["Juan David Alvarez Gamez", "Medicines catalog"]
+    assert links.first.get_attribute("href") == "https://juandavidalvarez9.github.io/"
 
 
 def test_empty_search_asks_for_a_word(page: Page, address: str) -> None:

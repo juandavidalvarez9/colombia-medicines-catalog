@@ -6,6 +6,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- The search page carries the menu that the products of the portfolio share.
+
 ## [1.1.0] - 2026-12-08
 
 ### Changed
