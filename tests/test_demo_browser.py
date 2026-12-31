@@ -180,10 +180,16 @@ def expected(result: GroupedResult) -> Shown:
     )
 
 
-def search_page(page: Page, text: str) -> Shown:
+def run_search(page: Page, text: str) -> None:
+    """Search and wait for the results, without opening any."""
     page.fill("#text", text)
     page.press("#text", "Enter")
     wait_for(page, text)
+
+
+def search_page(page: Page, text: str) -> Shown:
+    """Search, open every result and read what the page shows."""
+    run_search(page, text)
     return shown(page)
 
 
@@ -442,7 +448,7 @@ def test_a_result_opens_and_its_codes_can_be_copied(
 ) -> None:
     page.context.grant_permissions(["clipboard-read", "clipboard-write"])
     open_page(page, address)
-    search_page(page, MANY)
+    run_search(page, MANY)
     group = search_registrations(release, MANY, limit=1).groups[0]
     card = page.locator(".match").first
     assert card.locator("li[data-cum]").count() == 0
