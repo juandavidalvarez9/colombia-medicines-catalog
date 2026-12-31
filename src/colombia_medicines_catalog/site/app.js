@@ -17,6 +17,7 @@ const more = by("more");
 const message = by("message");
 const list = by("suggestions");
 const order = by("order");
+const asWritten = by("as-written");
 
 // What each filter is called, in the page and in its address.
 const NAMES = {
@@ -35,6 +36,8 @@ const LABELS = {
 };
 const SEARCHABLE = 12; // a filter with more values has its own search box
 const LISTED = 50; // values that a filter lists at once
+const INLINE = 2; // substances that a result shows without opening them
+const FDA = "https://precision.fda.gov/uniisearch/srs/unii/";
 
 const filters = Object.fromEntries(FILTERS.map((name) => [name, new Set()]));
 const menus = {};
@@ -125,6 +128,41 @@ function through(row) {
     parts.filter((part) => part.includes(word)).slice(0, 1)))];
 }
 
+// The substances of a registration: the name of each, its other names and its
+// UNII, with a link to the FDA's page. Many are behind a button.
+function substances(group) {
+  const items = catalog.substancesOf(group).map((one) => {
+    const node = element("li");
+    node.append(marked(element("span", "substance"), one.name));
+    if (one.others.length) {
+      node.append(marked(element("span", "note", "also "), one.others.join(", ")));
+    }
+    if (one.unii) {
+      const link = marked(element("a", "unii", "UNII "), one.unii);
+      link.href = FDA + one.unii;
+      node.append(link, element("span", "note",
+        one.reviewed ? "code reviewed" : "code not reviewed"));
+    } else {
+      node.append(element("span", "note", "no UNII"));
+    }
+    return node;
+  });
+  if (!items.length) {
+    return [];
+  }
+  const all = element("ul", "substances");
+  all.append(...items);
+  if (items.length <= INLINE) {
+    return [all];
+  }
+  const details = element("details", "substances-block");
+  details.append(
+    element("summary", "button small arrow", `${items.length} substances and their UNII`),
+    all,
+  );
+  return [details];
+}
+
 function registration(group) {
   const { shared, own } = catalog.split(group);
   const first = group[0];
@@ -142,6 +180,7 @@ function registration(group) {
   if (has("principios")) {
     facts.append(marked(element("p", "ingredients"), text("principios")));
   }
+  facts.append(...substances(group));
   if (has("forma")) {
     facts.append(element("p", "", text("forma")));
   }
@@ -151,6 +190,12 @@ function registration(group) {
   const matched = through(first);
   if (matched.length) {
     facts.append(marked(element("p", "through", "Found in: "), matched.join("; ")));
+  }
+
+  const names = onlyWritten() ? [] : catalog.foundBy(query, group);
+  if (names.length) {
+    facts.append(marked(element("p", "named", "Found by another name: "), names
+      .map(({ text: name, of }) => (name === of ? name : `${name} (${of})`)).join(", ")));
   }
 
   const side = element("div", "side");
@@ -270,6 +315,9 @@ function chosen() {
 // What the page shows, in its address. The search alone is `?q=`, as before.
 function address() {
   const parts = query ? [["q", query]] : [];
+  if (query && onlyWritten()) {
+    parts.push(["written", "1"]);
+  }
   parts.push(...chosen().map(([name, one]) => [NAMES[name].key, one]));
   if (order.value && parts.length) {
     parts.push(["order", order.value]);
@@ -278,10 +326,18 @@ function address() {
   return text.length ? `?${text.join("&")}` : location.pathname;
 }
 
+function onlyWritten() {
+  return asWritten.getAttribute("aria-pressed") === "true";
+}
+
+function setOnlyWritten(wanted) {
+  asWritten.setAttribute("aria-pressed", String(wanted));
+}
+
 // Searches the words. The filters stay: they are the reader's.
 function run(text) {
   query = text.trim();
-  matches = catalog.matching(query);
+  matches = catalog.matching(query, onlyWritten());
   all = catalog.countRegistrations(matches);
   show();
   status.dataset.query = text;
@@ -301,6 +357,7 @@ function show() {
   found = {
     presentations: groups.reduce((sum, group) => sum + group.length, 0),
     groups: catalog.sorted(groups, order.value),
+    named: query ? groups.filter(catalog.byName(query)).length : 0,
   };
   shown = 0;
   results.replaceChildren();
@@ -314,6 +371,7 @@ function show() {
     explain(narrow);
   }
   status.dataset.presentations = asked ? String(found.presentations) : "";
+  status.dataset.named = asked ? String(found.named) : "";
   status.dataset.registrations = asked ? String(found.groups.length) : "";
   by("actions").hidden = !found.groups.length;
   place(asked);
@@ -344,10 +402,27 @@ function sentence(asked, narrow) {
   const out = query && narrow
     ? `, out of ${plural(all, "registration", "registrations")} without the filters`
     : "";
-  return `${counts} ${verb}${words}${out}.${showing()}`;
+  const named = found.named
+    ? ` ${plural(found.named, "registration", "registrations")} found by another ` +
+      "name of an ingredient."
+    : "";
+  return `${counts} ${verb}${words}${out}.${named}${showing()}`;
 }
 
 function explain(narrow) {
+  const more = onlyWritten() ? catalog.matching(query) : [];
+  if (more.length) {
+    tell(
+      "INVIMA does not write it like that. With the other names there are " +
+      `${counted(more.length, catalog.countRegistrations(more))}.`,
+      "Search the other names", () => {
+        setOnlyWritten(false);
+        run(query);
+        input.focus();
+      },
+    );
+    return;
+  }
   if (narrow && matches.length) {
     tell(
       `Without the filters there are ${counted(matches.length, all)}.`,
@@ -355,9 +430,9 @@ function explain(narrow) {
     );
   } else {
     tell(
-      "The search compares words as INVIMA writes them, in Spanish, and does " +
-      "not know synonyms: “acetaminofen” finds what “paracetamol” does not. " +
-      "Try one word, or a part of it.",
+      "The search compares words as INVIMA writes them, in Spanish. It knows " +
+      "other names of some ingredients, such as “aspirina”, but it does not " +
+      "fix spelling. Try one word, or a part of it.",
     );
   }
 }
@@ -493,6 +568,9 @@ function suggest() {
     node.setAttribute("aria-selected", "false");
     node.dataset.text = item.text;
     node.append(element("span", "kind", item.kind), element("span", "", item.text));
+    if (item.same) {
+      node.append(element("span", "note", `is ${item.same}`));
+    }
     return node;
   }));
   list.hidden = !items.length;
@@ -564,6 +642,10 @@ for (const example of by("examples").querySelectorAll("button")) {
 // The rest of the controls.
 
 order.addEventListener("change", show);
+asWritten.addEventListener("click", () => {
+  setOnlyWritten(!onlyWritten());
+  run(query);
+});
 more.addEventListener("click", () => {
   const [next] = showMore();
   status.textContent = status.textContent.replace(
@@ -593,6 +675,9 @@ function describe() {
   by("license").textContent = meta.license.id;
   by("license").href = meta.license.url;
   by("repository").href = meta.repository;
+  by("names-source").href = meta.substances.repository;
+  by("names-license").textContent = meta.substances.license.id;
+  by("names-license").href = meta.substances.license.url;
 }
 
 // Fills the page with what an address asks for. True if it asks something.
@@ -605,6 +690,7 @@ function read(address) {
     filters[name].clear();
     asked.getAll(NAMES[name].key).forEach((one) => filters[name].add(one));
   }
+  setOnlyWritten(asked.get("written") === "1");
   order.value = asked.get("order") ?? "";
   if (order.selectedIndex < 0) {
     order.value = "";

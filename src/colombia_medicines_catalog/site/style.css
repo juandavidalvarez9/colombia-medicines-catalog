@@ -134,7 +134,40 @@ progress {
   display: block;
 }
 
+.substances {
+  margin: 0.15rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.substances li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+}
+
+.substance {
+  font-weight: 600;
+}
+
+.unii {
+  font-variant-numeric: tabular-nums;
+}
+
+.substances-block {
+  margin: 0.35rem 0;
+}
+
+.substances-block summary {
+  list-style: none;
+}
+
+.substances-block summary::-webkit-details-marker {
+  display: none;
+}
+
 .holders,
+.named,
 .through {
   color: var(--muted);
 }

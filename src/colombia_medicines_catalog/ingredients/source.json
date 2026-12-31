@@ -1,0 +1,17 @@
+{
+  "repository": "https://github.com/juandavidalvarez9/colombia-medicines-normalizer",
+  "commit": "da122ea21dbc457e462750d80852cf05d7c2e997",
+  "cum": "data-2026-12-16",
+  "license": {
+    "id": "CC-BY-SA-4.0",
+    "url": "https://creativecommons.org/licenses/by-sa/4.0/"
+  },
+  "sha256": {
+    "src/colombia_medicines_normalizer/data/ingredients/ingredient_variants.csv": "d8916061b8ee90b649359f170c622e8d807a8f1348d25ae0ea51cf3d79efd47b",
+    "src/colombia_medicines_normalizer/data/ingredients/ingredients.csv": "9db0f179227683f5f4122282187d8655e9f9bd5c49c08669027ea2163213356a",
+    "src/colombia_medicines_normalizer/data/ingredients/synonyms.csv": "177d195713d513975b7b7664b33898c5f1978a7195ea20a7a22d702ef8b34ae8",
+    "src/colombia_medicines_normalizer/data/ingredients/names.csv": "b7d044252bf4d5e020462d31edf89c9dee90c8fa7a28f15bcce780449855f618",
+    "src/colombia_medicines_normalizer/data/ingredients/ingredient_codes.csv": "4d14f5bdd231c228d6c7c867ceb4d6de16a793ae77c0acd8d2fec8353da8f312",
+    "src/colombia_medicines_normalizer/data/sources/sources.json": "5ec6cf448ae789c79ea775c276f531d30a621905e6d59214730dfdc245dc80a1"
+  }
+}

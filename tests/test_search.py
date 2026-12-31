@@ -60,6 +60,7 @@ def test_finds_presentations_by_product_name_in_any_case(release: Path) -> None:
             estadocum="Inactivo",
             titulares="SANOFI - SYNTHELABO DE COLOMBIA S.A.",
             registrosanitario=registration,
+            sustancias=("acido-acetil-salicilico",),
         )
         for number, registration, package in (
             ("1", "M-008476 R1", "1 FRASCO AMPOLLA"),
@@ -168,6 +169,101 @@ def test_limit_keeps_the_first_matches_and_the_total(release: Path) -> None:
 
     assert result.total == 4
     assert codes(result.matches) == ["20325287-1", "20325287-2"]
+
+
+# Other names of an ingredient -------------------------------------------------------
+
+ASPEGIC = ["1980607-1", "1980607-2"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "aspirina",
+        "ASPIRINA 500",  # the strength is in the product name
+        "sanofi aspirina",
+        "R16CO5Y76E",  # its UNII
+        "r16co5y76e aspegic",
+    ],
+)
+def test_an_ingredient_is_found_by_any_of_its_names(release: Path, text: str) -> None:
+    assert codes(search(release, text, limit=20).matches) == ASPEGIC
+    assert search(release, text, limit=20, as_written=True).total == 0
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "aspirina 100",  # another strength
+        "aspirina eltrombopag",
+        "aspirin",  # not a whole name
+        "R16CO5Y76",  # not a whole code
+    ],
+)
+def test_the_other_words_must_still_match(release: Path, text: str) -> None:
+    assert search(release, text, limit=20).total == 0
+
+
+@pytest.mark.parametrize(
+    "text", ["a", "s.a", "invima", "lidocaina", "acido acetil salicilico", "%", "500"]
+)
+def test_the_names_only_add_matches(release: Path, text: str) -> None:
+    written = search_registrations(release, text, limit=1000, as_written=True)
+    every = search_registrations(release, text, limit=1000)
+
+    before = [match.cum for group in written.groups for match in group.presentations]
+    now = [match.cum for group in every.groups for match in group.presentations]
+    assert [cum for cum in now if cum in set(before)] == before
+    assert written.by_name == 0
+
+
+def test_a_registration_says_which_name_found_it(release: Path) -> None:
+    result = search_registrations(release, "aspirina 500", limit=20)
+
+    assert (result.registrations, result.by_name) == (1, 1)
+    (group,) = result.groups
+    assert [str(name) for name in group.found_by] == [
+        "Aspirina (Ácido acetilsalicílico)"
+    ]
+
+
+@pytest.mark.parametrize("text", ["aspegic", "R16CO5Y76E"])
+def test_what_is_written_or_a_code_is_not_another_name(
+    release: Path, text: str
+) -> None:
+    result = search_registrations(release, text, limit=20)
+
+    assert (result.registrations, result.by_name) == (1, 0)
+    assert result.groups[0].found_by == ()
+
+
+def test_a_registration_has_the_substances_of_its_ingredients(release: Path) -> None:
+    (group,) = search_registrations(release, "corticol", limit=20).groups
+
+    assert [(one.name, one.unii) for one in group.substances()] == [
+        ("Dexametasona", "7S5I7G3JQL"),
+        ("Neomicina", "I16QD7X297"),
+        ("Polimixina B", "J2VZ07J96K"),
+    ]
+
+
+def test_an_ingredient_that_the_list_does_not_have_is_found_as_written(
+    release: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """INVIMA can write a new text in the next snapshot."""
+    folder = Path(shutil.copytree(release, tmp_path / "release"))
+    duckdb.execute(
+        "COPY (SELECT * REPLACE ('SUSTANCIA NUEVA' AS principioactivo) "
+        f"FROM '{release / 'composicion.parquet'}') "
+        f"TO '{folder / 'composicion.parquet'}'"
+    ).fetchall()
+
+    assert main(["search", "sustancia nueva aspegic", "--release", str(folder)]) == 0
+
+    out = capsys.readouterr().out
+    assert out.startswith("2 presentations in 1 registration match")
+    assert "UNII" not in out
+    assert search(folder, "aspirina", limit=20).total == 0
 
 
 # Grouped by registration ------------------------------------------------------
@@ -297,6 +393,7 @@ def test_cli_prints_each_registration_with_its_presentations(
         "NAROPIN 1% (10 MG/ML).\n"
         "    INVIMA M- 007105 | Vencido | SOLUCION INYECTABLE\n"
         "    CLORHIDRATO DE ROPIVACAINA | ASTRAZENECA UK LIMITED\n"
+        "    UNII: Ropivacaína 7IO5LYA57N\n"
         "    214286-7  Inactivo  "
         "AMPOLLA DE POLIPROPILENO POR 10 ML. EN CAJA POR 30 AMPOLLAS\n"
     )
@@ -310,9 +407,34 @@ def test_cli_shows_on_each_presentation_what_they_do_not_share(
     out = capsys.readouterr().out.splitlines()
     assert out[0] == '2 presentations in 1 registration match "aspegic":'
     assert out[3] == "    Vencido | SOLUCION INYECTABLE"
-    assert out[5].startswith("    1980607-1  Inactivo  CAJA POR 1 FRASCO AMPOLLA")
-    assert out[5].endswith(" | M-008476 R1")
-    assert out[6].endswith(" | INVIMA M-008476-R1")
+    assert out[5] == "    UNII: Ácido acetilsalicílico R16CO5Y76E"
+    assert out[6].startswith("    1980607-1  Inactivo  CAJA POR 1 FRASCO AMPOLLA")
+    assert out[6].endswith(" | M-008476 R1")
+    assert out[7].endswith(" | INVIMA M-008476-R1")
+
+
+def test_cli_says_what_another_name_found(
+    release: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["search", "aspirina", "500", "--release", str(release)]) == 0
+
+    out = capsys.readouterr().out.splitlines()
+    assert out[:2] == [
+        '2 presentations in 1 registration match "aspirina 500":',
+        "1 of 1 registrations found by another name of an ingredient; "
+        "use --as-written to leave them out.",
+    ]
+    assert "    Found by another name: Aspirina (Ácido acetilsalicílico)" in out
+
+
+def test_cli_can_search_only_what_is_written(
+    release: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    words = ["search", "aspirina", "--as-written", "--release", str(release)]
+
+    assert main(words) == 0
+
+    assert capsys.readouterr().out == 'No presentation matches "aspirina".\n'
 
 
 def test_cli_leaves_out_a_line_whose_fields_all_differ(

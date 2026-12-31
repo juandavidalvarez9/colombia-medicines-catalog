@@ -5,16 +5,20 @@
 - data/presentaciones.ndjson.gz: one JSON array per line and presentation,
   with the columns of a search match, `registro`, a number that the
   presentations of one registration share, and `texto`, the searchable text
-  in lower case and without accents. The lines are in the order of the
+  in lower case and without accents. `sustancias` has the place of each
+  substance in the next file. The lines are in the order of the
   search, so the page groups the lines that match by `registro`, in the
   order it first meets them, as `colmed search` does.
+- data/substances.json: the substances of the release, each with its name, its
+  other names, its UNII and whether a person reviewed the code. See
+  `substances.py`.
 - data/meta.json: the snapshot, the counts, the columns, the fields that a
   registration shows once, the license and the attribution, and the links
   the page shows.
 - data/overview.json: the counts that the page draws before a search. See
   `overview.py`.
 
-The first two are made by the same queries as `colmed search`, so the page
+The presentations are found by the same queries as `colmed search`, so the page
 and the command find the same registrations and presentations, in the same
 order.
 The browser cannot read the files of a GitHub release from another site, so
@@ -30,13 +34,14 @@ from pathlib import Path
 
 import duckdb
 
-from colombia_medicines_catalog import export, search
+from colombia_medicines_catalog import export, search, substances
 from colombia_medicines_catalog.overview import overview
 
 REPOSITORY = "https://github.com/juandavidalvarez9/colombia-medicines-catalog"
 DEFAULT_DEST = Path("data") / "demo"
 DATA = "data"
 ROWS = "presentaciones.ndjson.gz"
+SUBSTANCES = "substances.json"
 META = "meta.json"
 OVERVIEW = "overview.json"
 # The page. portfolio.* and atkinson.* are copies: their source is in the
@@ -71,6 +76,7 @@ class DemoReport:
     snapshot: str
     presentations: int
     data_bytes: int
+    named: float  # the part of the presentations with a known substance
 
 
 def build_site(release: Path, dest: Path) -> DemoReport:
@@ -107,16 +113,23 @@ def build_site(release: Path, dest: Path) -> DemoReport:
             f"SELECT {', '.join(columns)} FROM ordered "
             "JOIN firsts USING (source_dataset, expediente) ORDER BY position"
         ).fetchall()
+    place = columns.index("sustancias")
+    known = substances.load()
+    used = sorted({id for row in rows for id in row[place] or ()})
+    number = {id: index for index, id in enumerate(used)}
     # mtime=0 and no file name keep the bytes the same for the same release.
     with (
         (work / DATA / ROWS).open("wb") as raw,
         gzip.GzipFile(fileobj=raw, mode="wb", filename="", mtime=0) as packed,
     ):
         for row in rows:
-            line = json.dumps(list(row), ensure_ascii=False, separators=(",", ":"))
+            cells = list(row)
+            cells[place] = [number[id] for id in row[place] or ()]
+            line = json.dumps(cells, ensure_ascii=False, separators=(",", ":"))
             packed.write(line.encode("utf-8") + b"\n")
 
     snapshot = manifest["snapshot"]
+    origin = substances.source()
     meta = {
         "snapshot": snapshot,
         "presentations": len(rows),
@@ -128,9 +141,15 @@ def build_site(release: Path, dest: Path) -> DemoReport:
         "attribution": manifest["attribution"],
         "release_url": f"{REPOSITORY}/releases/tag/data-{snapshot}",
         "repository": REPOSITORY,
+        "substances": {key: origin[key] for key in ("repository", "commit", "license")},
     }
+    names = [
+        [one.name, list(one.other_names), one.unii, one.unii_reviewed]
+        for one in (known[id] for id in used)
+    ]
     for name, content, indent in (
         (META, meta, 2),
+        (SUBSTANCES, names, None),
         (OVERVIEW, overview(release), None),
     ):
         (work / DATA / name).write_text(
@@ -145,4 +164,5 @@ def build_site(release: Path, dest: Path) -> DemoReport:
         snapshot=snapshot,
         presentations=len(rows),
         data_bytes=(dest / DATA / ROWS).stat().st_size,
+        named=sum(bool(row[place]) for row in rows) / max(len(rows), 1),
     )

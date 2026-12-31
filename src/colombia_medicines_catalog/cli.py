@@ -250,7 +250,8 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             "Find the presentations whose product name, registration number, "
             "CUM code, expediente, active ingredients, ATC codes, holders or "
-            "companies contain every word you give. Case and accents do not "
+            "companies contain every word you give. Another name of an active "
+            "ingredient, or its UNII, finds it too. Case and accents do not "
             "matter. Valid registrations and active CUM codes come first."
         ),
     )
@@ -271,6 +272,11 @@ def build_parser() -> argparse.ArgumentParser:
         type=_positive,
         default=20,
         help="most presentations to show (default: 20)",
+    )
+    search_parser.add_argument(
+        "--as-written",
+        action="store_true",
+        help="find only the words that INVIMA writes, without other names",
     )
     return parser
 
@@ -314,7 +320,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "release-notes":
         return _release_notes(args.folder, args.note)
     # The only command left.
-    return _search(" ".join(args.words), args.release, args.limit)
+    return _search(" ".join(args.words), args.release, args.limit, args.as_written)
 
 
 def _token() -> str | None:
@@ -615,6 +621,7 @@ def _demo(release: Path | None, dest: Path) -> int:
         f"  {report.presentations:,} presentations, "
         f"data {report.data_bytes / 1e6:.1f} MB"
     )
+    print(f"  {report.named:.1%} of them with an ingredient of the list of names")
     print(f"  Try it: uv run python -m http.server --directory {dest}")
     return 0
 
@@ -630,7 +637,7 @@ def _release_notes(folder: Path, note: str | None) -> int:
     return 0
 
 
-def _search(text: str, release: Path | None, limit: int) -> int:
+def _search(text: str, release: Path | None, limit: int, as_written: bool) -> int:
     # A search with no words fails before anything is downloaded for it.
     needs_download = text.split() and release is None
     if needs_download and search.latest_release(search.DEFAULT_RELEASES) is None:
@@ -642,7 +649,9 @@ def _search(text: str, release: Path | None, limit: int) -> int:
                 print(f"  - {problem}")
             return 1
     try:
-        result = search.search_registrations(release, text, limit)
+        result = search.search_registrations(
+            release, text, limit, as_written=as_written
+        )
     except search.SearchError as error:
         print("The search could not run:")
         for problem in error.problems:
@@ -652,6 +661,11 @@ def _search(text: str, release: Path | None, limit: int) -> int:
         print(f'No presentation matches "{text}".')
         return 0
     print(f'{_counted(result)} "{text}":')
+    if result.by_name:
+        print(
+            f"{result.by_name} of {result.registrations} registrations found by "
+            "another name of an ingredient; use --as-written to leave them out."
+        )
     for group in result.groups:
         print()
         _print_registration(group)
@@ -693,6 +707,11 @@ def _print_registration(group: search.Registration) -> None:
         values = [shared[name] or "-" for name in names if name in shared]
         if values:
             print("    " + " | ".join(values))
+    codes = [f"{one.name} {one.unii}" for one in group.substances() if one.unii]
+    if codes:
+        print(f"    UNII: {', '.join(codes)}")
+    if group.found_by:
+        print(f"    Found by another name: {', '.join(map(str, group.found_by))}")
     own = group.own()
     # Codes and statuses are padded so that the packages line up.
     code_width = max(len(match.cum) for match in group.presentations)

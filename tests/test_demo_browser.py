@@ -475,6 +475,106 @@ def test_a_code_that_is_not_shown_says_where_it_was_found(
     assert page.inner_text(".match .through >> nth=0").startswith("Found in: n02ba01")
 
 
+def named(page: Page) -> list[str | None]:
+    """What each result says of the name that found it."""
+    lines: list[str | None] = page.eval_on_selector_all(
+        "#results > li",
+        "items => items.map(item => item.querySelector('.named')?.textContent ?? null)",
+    )
+    return lines
+
+
+# "paracetamol" and "dipirona" are for the published release: the test one has
+# neither.
+@pytest.mark.parametrize("text", ["aspirina", "paracetamol 500", "dipirona"])
+def test_a_result_says_which_other_name_found_it(
+    page: Page, address: str, release: Path, text: str
+) -> None:
+    open_page(page, address)
+    run_search(page, text)
+
+    result = search_registrations(release, text, limit=LIMIT)
+    assert named(page) == [
+        f"Found by another name: {', '.join(map(str, group.found_by))}"
+        if group.found_by
+        else None
+        for group in result.groups
+    ]
+    assert page.get_attribute("#status", "data-named") == str(result.by_name)
+    said = "found by another name of an ingredient" in page.inner_text("#status")
+    assert said == (result.by_name > 0)
+
+
+def test_only_as_written_leaves_out_the_other_names(
+    page: Page, address: str, release: Path
+) -> None:
+    open_page(page, address)
+    whole = search_page(page, "aspirina")
+
+    page.click("#as-written")
+
+    written = search_registrations(release, "aspirina", limit=LIMIT, as_written=True)
+    kept = (str(written.presentations), str(written.registrations))
+    assert whole == expected(search_registrations(release, "aspirina", limit=LIMIT))
+    assert kept != whole[:2]
+    assert shown(page)[:2] == kept
+    assert page.url == f"{address}?q=aspirina&written=1"
+
+    # The address brings the same back.
+    page.reload()
+    page.wait_for_function("document.body.dataset.state === 'ready'")
+    assert page.get_attribute("#as-written", "aria-pressed") == "true"
+    assert page.get_attribute("#status", "data-registrations") == kept[1]
+    page.click("#as-written")
+    assert shown(page) == whole
+
+
+def test_a_result_shows_its_substances_and_their_unii(
+    page: Page, address: str, release: Path
+) -> None:
+    open_page(page, address)
+    run_search(page, "eltrombopag")
+
+    substance = search_registrations(release, "eltrombopag", limit=1).groups[0]
+    (known,) = substance.substances()
+    line = page.locator(".match .substances li").first
+    assert known.name in line.inner_text()
+    assert "code not reviewed" in line.inner_text()
+    link = line.locator("a.unii")
+    assert link.inner_text() == f"UNII {known.unii}"
+    assert link.get_attribute("href") == (
+        f"https://precision.fda.gov/uniisearch/srs/unii/{known.unii}"
+    )
+
+
+def test_many_substances_open_with_a_button(
+    page: Page, address: str, release: Path
+) -> None:
+    open_page(page, address)
+    run_search(page, "corticol")
+    group = search_registrations(release, "corticol", limit=1).groups[0]
+    block = page.locator(".match .substances-block").first
+    assert block.locator("li").first.is_hidden()
+
+    block.locator("summary").click()
+
+    names = block.locator(".substance").all_inner_texts()
+    assert names == [one.name for one in group.substances()]
+    assert len(names) > 2
+
+
+def test_a_suggestion_says_of_which_ingredient_it_is_a_name(
+    page: Page, address: str
+) -> None:
+    open_page(page, address)
+
+    page.type("#text", "aspiri")
+    page.wait_for_selector("#suggestions:not([hidden])")
+
+    option = page.locator("#suggestions li[data-text=Aspirina]")
+    assert "is Ácido acetilsalicílico" in option.inner_text()
+
+
 def test_a_search_without_results_says_what_to_do(page: Page, address: str) -> None:
     open_page(page, address)
     search_page(page, "lidocaina")
@@ -482,7 +582,7 @@ def test_a_search_without_results_says_what_to_do(page: Page, address: str) -> N
     page.locator("#filter-estadocum input").first.check()
 
     search_page(page, "no existe nada asi")
-    assert "not know synonyms" in page.inner_text("#message")
+    assert "does not fix spelling" in page.inner_text("#message")
     assert page.is_hidden("#message button")
 
 
