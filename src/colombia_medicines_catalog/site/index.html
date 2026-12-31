@@ -72,7 +72,8 @@
       <ul class="row chosen" id="chosen" aria-label="Filters in use" hidden></ul>
 
       <div class="row heading">
-        <p id="status" role="status" aria-live="polite">Loading the catalog…</p>
+        <p id="status" role="status" aria-live="polite" tabindex="-1">Loading the catalog…</p>
+        <a class="button small" id="home" href="./" hidden>Catalog in numbers</a>
         <div class="row" id="actions" hidden>
           <button class="button small" id="open-all" type="button" aria-pressed="false">Open all</button>
           <button class="button small" id="copy-link" type="button">Copy link</button>
@@ -84,6 +85,7 @@
         <p></p>
         <button class="button" type="button"></button>
       </div>
+      <section id="overview"></section>
       <ol id="results"></ol>
       <button class="button" id="more" type="button" hidden>Show more</button>
       <noscript><p class="message">This search needs JavaScript.</p></noscript>

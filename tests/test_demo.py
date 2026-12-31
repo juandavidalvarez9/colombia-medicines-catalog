@@ -95,6 +95,7 @@ def test_site_has_the_page_and_its_data(site: Path) -> None:
         assert (site / name).is_file(), name
     assert (site / demo.DATA / demo.ROWS).is_file()
     assert (site / demo.DATA / demo.META).is_file()
+    assert (site / demo.DATA / demo.OVERVIEW).is_file()
 
 
 def test_site_publishes_every_file_of_the_page(site: Path) -> None:
@@ -120,7 +121,7 @@ def test_page_is_always_light_and_loads_only_its_own_files() -> None:
         css = (folder / name).read_text(encoding="utf-8")
         assert "prefers-color-scheme" not in css
         assert set(re.findall(r'url\("([^"]+)"\)', css)) <= set(demo.PAGE)
-    for name in ("app.js", "catalog.js", "portfolio.js"):
+    for name in ("app.js", "catalog.js", "overview.js", "portfolio.js"):
         code = (folder / name).read_text(encoding="utf-8")
         assert set(re.findall(r'from "\./([^"]+)"', code)) <= set(demo.PAGE)
 
@@ -206,7 +207,7 @@ def test_same_release_builds_the_same_data(
     again = tmp_path / "site"
     demo.build_site(release, again)
 
-    for name in (demo.ROWS, demo.META):
+    for name in (demo.ROWS, demo.META, demo.OVERVIEW):
         assert (again / demo.DATA / name).read_bytes() == (
             site / demo.DATA / name
         ).read_bytes(), name

@@ -180,7 +180,331 @@ progress {
   margin: 1rem auto 0;
 }
 
+/* The catalog in numbers. Every chart has one series, so its color says
+   nothing alone: the names and the counts are written beside the bars. */
+#overview {
+  padding-top: 2.5rem;
+}
+
+#overview > .note {
+  margin-top: 0.5rem;
+}
+
+#status:focus {
+  outline: none;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: 1rem;
+  margin: 1.5rem 0 0;
+}
+
+.tile {
+  padding: 1rem 1.25rem;
+  border-radius: 1rem;
+  background: var(--foil);
+}
+
+.tile dt {
+  font-weight: 700;
+}
+
+.tile dd {
+  margin: 0;
+}
+
+.tile-count {
+  font-size: 2.25rem;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3rem 3.5rem;
+  margin: 3rem 0 2rem;
+}
+
+.chart {
+  min-width: 0;
+}
+
+.chart.companies,
+.chart.groups,
+.chart.years {
+  grid-column: 1 / -1;
+}
+
+.chart > .said {
+  margin: 0.4rem 0 1rem;
+}
+
+.chart > .note {
+  margin-top: 0.75rem;
+}
+
+.choice {
+  margin-top: 0.75rem;
+}
+
+.choice > span {
+  width: 7rem;
+  color: var(--muted);
+}
+
+.bars {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The name above its bar, so that a long one never squeezes it. */
+.bar {
+  display: grid;
+  grid-template: auto auto / minmax(0, 1fr) auto;
+  gap: 0.2rem 1rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.4rem 0.6rem;
+  border: 0;
+  border-radius: 0.6rem;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+
+button.bar {
+  cursor: pointer;
+}
+
+a.bar:hover,
+button.bar:hover,
+.bar[aria-pressed="true"] {
+  background: var(--accent-soft);
+}
+
+a.bar .bar-name {
+  text-decoration: underline;
+  text-decoration-color: var(--edge);
+  text-underline-offset: 0.2em;
+}
+
+.bar[aria-pressed="true"] .bar-name {
+  font-weight: 700;
+}
+
+.meaning {
+  display: inline-block;
+  color: var(--muted);
+}
+
+.bar-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.track {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+
+.fill {
+  display: block;
+  min-width: 2px;
+  height: 0.65rem;
+  border-radius: 0 4px 4px 0;
+  background: var(--accent);
+}
+
+.quiet .fill {
+  background: var(--edge);
+}
+
+/* "Before to after", with an arrow made of two borders. */
+.to::before {
+  content: "";
+  display: inline-block;
+  width: 0.45em;
+  height: 0.45em;
+  margin: 0 0.3em 0.1em 0.1em;
+  border: solid var(--muted);
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 3.5rem;
+}
+
+.detail {
+  position: sticky;
+  top: 1rem;
+  padding: 1.25rem;
+  border-radius: 1rem;
+  background: var(--foil);
+}
+
+.detail h4 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.detail .note {
+  margin: 0.75rem 0 0.5rem;
+}
+
+.detail > .as-table {
+  margin-top: 0.5rem;
+}
+
+.detail > .button {
+  margin-top: 0.75rem;
+}
+
+.detail a.bar:hover {
+  background: var(--page);
+}
+
+.reading {
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.plot {
+  position: relative;
+  height: 15rem;
+  margin: 1.5rem 0 2.25rem;
+}
+
+.line {
+  position: absolute;
+  right: 0;
+  left: 0;
+  border-top: 1px solid var(--line);
+}
+
+.line span {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.columns {
+  position: absolute;
+  inset: 0 0 0 2.75rem;
+  display: flex;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+
+.column {
+  position: relative;
+  flex: 1;
+}
+
+.column-fill {
+  position: absolute;
+  right: 1px;
+  bottom: 0;
+  left: 1px;
+  max-width: 1.5rem;
+  margin-inline: auto;
+  border-radius: 4px 4px 0 0;
+  background: var(--accent);
+}
+
+.on .column-fill {
+  background: var(--ink);
+}
+
+.year {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  left: 50%;
+  color: var(--muted);
+  font-size: 0.9rem;
+  transform: translateX(-50%);
+}
+
+.as-table {
+  margin-top: 1rem;
+}
+
+.as-table summary {
+  list-style: none;
+}
+
+.as-table summary::-webkit-details-marker {
+  display: none;
+}
+
+.scroll {
+  max-height: 24rem;
+  margin-top: 0.75rem;
+  overflow: auto;
+}
+
+.as-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.as-table th,
+.as-table td {
+  padding: 0.4rem 0.75rem 0.4rem 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.as-table .figure {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 52rem) {
+  .charts,
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pair {
+    gap: 1.5rem;
+  }
+
+  .detail {
+    position: static;
+  }
+
+  .choice > span {
+    width: 100%;
+  }
+}
+
 @media (max-width: 40rem) {
+  .tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.6rem;
+  }
+
+  .tile {
+    padding: 0.75rem;
+  }
+
+  .tile-count {
+    font-size: 1.65rem;
+  }
+
   .registration {
     grid-template: none / minmax(0, 1fr);
   }

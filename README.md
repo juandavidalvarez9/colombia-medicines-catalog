@@ -71,6 +71,20 @@ Showing the first 1 of 122 registrations; use --limit to see more.
 - Valid registrations come first, then active CUM codes. `--limit` counts
   registrations.
 
+### The catalog in numbers
+
+Before a search, the [search page](https://juandavidalvarez9.github.io/colombia-medicines-catalog/)
+shows charts of the same snapshot: registrations by status, what changed
+since the previous one, the companies with most registrations, what the valid
+ones are for and when they were issued. The bars of a status or a code open
+the registrations they count. Every number is in the page's
+`data/overview.json`.
+
+INVIMA gives no identifier for a company, so the same one can be written in
+many ways. The page counts as one the names that differ only in accents,
+punctuation, spaces, legal form (S.A., S.A.S., Ltda.) or plant. The rule is in
+[`companies.py`](https://github.com/juandavidalvarez9/colombia-medicines-catalog/blob/main/src/colombia_medicines_catalog/companies.py).
+
 ## Data releases
 
 Each snapshot is a [GitHub release](https://github.com/juandavidalvarez9/colombia-medicines-catalog/releases)
@@ -147,7 +161,8 @@ colmed 1.1.0
   package from PyPI.
 - `uv run poe test-browser` opens the search page in headless Chrome and
   checks that it finds the same registrations, with the same presentations
-  in the same order, as `colmed search`. The page is published only when
+  in the same order, as `colmed search`, and that the bars of its charts
+  open as many registrations as they say. The page is published only when
   these tests pass, on the test data and on the published snapshot.
 - [docs/benchmarks.md](https://github.com/juandavidalvarez9/colombia-medicines-catalog/blob/main/docs/benchmarks.md)
   has the time and peak memory of each step on the full source and on ten
@@ -166,6 +181,9 @@ colmed 1.1.0
   is read every Monday.
 - The search compares words as they are written: it does not know synonyms
   or fix spelling. "paracetamol" does not find "ACETAMINOFEN".
+- The charts of companies count registrations, not sales. A registration
+  counts for the holder it has now, which may not be the one that applied
+  for it. Subsidiaries and names with a spelling mistake are counted apart.
 - A registration shows every presentation that matches, so one with many
   packages makes a long entry: the largest registration has 301.
 - The first search needs the internet, and GitHub allows 60 requests an hour

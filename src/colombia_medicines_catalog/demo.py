@@ -11,9 +11,12 @@
 - data/meta.json: the snapshot, the counts, the columns, the fields that a
   registration shows once, the license and the attribution, and the links
   the page shows.
+- data/overview.json: the counts that the page draws before a search. See
+  `overview.py`.
 
-Both are made by the same queries as `colmed search`, so the page and the
-command find the same registrations and presentations, in the same order.
+The first two are made by the same queries as `colmed search`, so the page
+and the command find the same registrations and presentations, in the same
+order.
 The browser cannot read the files of a GitHub release from another site, so
 the site carries its own copy of the data.
 """
@@ -28,18 +31,21 @@ from pathlib import Path
 import duckdb
 
 from colombia_medicines_catalog import export, search
+from colombia_medicines_catalog.overview import overview
 
 REPOSITORY = "https://github.com/juandavidalvarez9/colombia-medicines-catalog"
 DEFAULT_DEST = Path("data") / "demo"
 DATA = "data"
 ROWS = "presentaciones.ndjson.gz"
 META = "meta.json"
+OVERVIEW = "overview.json"
 # The page. portfolio.* and atkinson.* are copies: their source is in the
 # repository juandavidalvarez9.github.io, in static/.
 PAGE = (
     "index.html",
     "app.js",
     "catalog.js",
+    "overview.js",
     "style.css",
     "portfolio.css",
     "portfolio.js",
@@ -123,9 +129,14 @@ def build_site(release: Path, dest: Path) -> DemoReport:
         "release_url": f"{REPOSITORY}/releases/tag/data-{snapshot}",
         "repository": REPOSITORY,
     }
-    (work / DATA / META).write_text(
-        json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-    )
+    for name, content, indent in (
+        (META, meta, 2),
+        (OVERVIEW, overview(release), None),
+    ):
+        (work / DATA / name).write_text(
+            json.dumps(content, indent=indent, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
 
     shutil.rmtree(dest, ignore_errors=True)
     work.rename(dest)
