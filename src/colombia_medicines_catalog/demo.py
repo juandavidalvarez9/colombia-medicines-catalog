@@ -1,6 +1,6 @@
 """The search demo: a static site that searches one release in the browser.
 
-`build_site` writes the page (index.html, app.js, style.css) and its data:
+`build_site` writes the page (the files of site/) and its data:
 
 - data/presentaciones.ndjson.gz: one JSON array per line and presentation,
   with the columns of a search match, `registro`, a number that the
@@ -34,7 +34,18 @@ DEFAULT_DEST = Path("data") / "demo"
 DATA = "data"
 ROWS = "presentaciones.ndjson.gz"
 META = "meta.json"
-PAGE = ("index.html", "app.js", "style.css")
+# The page. portfolio.* and atkinson.* are copies: their source is in the
+# repository juandavidalvarez9.github.io, in static/.
+PAGE = (
+    "index.html",
+    "app.js",
+    "catalog.js",
+    "style.css",
+    "portfolio.css",
+    "portfolio.js",
+    "atkinson.woff2",
+    "atkinson-license.txt",
+)
 LIMIT = 20  # registrations the page shows at first, as `colmed search` does
 
 

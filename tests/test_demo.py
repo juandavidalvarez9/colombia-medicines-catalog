@@ -7,6 +7,7 @@ tested in headless Chrome, in test_demo_browser.py.
 
 import gzip
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -90,10 +91,38 @@ def normalized(word: str) -> str:
 
 
 def test_site_has_the_page_and_its_data(site: Path) -> None:
-    for name in ("index.html", "app.js", "style.css"):
+    for name in demo.PAGE:
         assert (site / name).is_file(), name
     assert (site / demo.DATA / demo.ROWS).is_file()
     assert (site / demo.DATA / demo.META).is_file()
+
+
+def test_site_publishes_every_file_of_the_page(site: Path) -> None:
+    """A file added to site/ and left out of PAGE would fail only when published."""
+    folder = ROOT / "src" / "colombia_medicines_catalog" / "site"
+
+    assert sorted(demo.PAGE) == sorted(path.name for path in folder.iterdir())
+    for name in demo.PAGE:
+        assert (site / name).read_bytes() == (folder / name).read_bytes()
+
+
+def test_page_is_always_light_and_loads_only_its_own_files() -> None:
+    """Except the shared menu, which the page can do without."""
+    folder = ROOT / "src" / "colombia_medicines_catalog" / "site"
+    html = (folder / "index.html").read_text(encoding="utf-8")
+
+    assert '<meta name="color-scheme" content="only light">' in html
+    loaded = re.findall(
+        r'<(?:link rel="stylesheet" href|script [^>]*src)="([^"]+)"', html
+    )
+    assert set(loaded) - {"/menu.css", "/menu.js"} <= set(demo.PAGE)
+    for name in ("portfolio.css", "style.css"):
+        css = (folder / name).read_text(encoding="utf-8")
+        assert "prefers-color-scheme" not in css
+        assert set(re.findall(r'url\("([^"]+)"\)', css)) <= set(demo.PAGE)
+    for name in ("app.js", "catalog.js", "portfolio.js"):
+        code = (folder / name).read_text(encoding="utf-8")
+        assert set(re.findall(r'from "\./([^"]+)"', code)) <= set(demo.PAGE)
 
 
 def test_data_has_one_row_per_presentation(site: Path, release: Path) -> None:

@@ -26,7 +26,11 @@ from playwright.sync_api import Browser, Page, Route, sync_playwright
 
 from colombia_medicines_catalog import demo
 from colombia_medicines_catalog.export import export_release
-from colombia_medicines_catalog.search import GroupedResult, search_registrations
+from colombia_medicines_catalog.search import (
+    GroupedResult,
+    Registration,
+    search_registrations,
+)
 
 from .catalog_data import build_normalized
 from .test_demo import DATA_CARD, SEARCHES
@@ -147,8 +151,15 @@ def wait_for(page: Page, text: str) -> None:
 Shown = tuple[str | None, str | None, list[list[str]]]
 
 
+def open_all(page: Page) -> None:
+    """Open the presentations of every result, now and in later searches."""
+    if page.is_visible("#open-all[aria-pressed=false]"):
+        page.click("#open-all")
+
+
 def shown(page: Page) -> Shown:
     """The counts the page gives, and the CUM codes of each registration."""
+    open_all(page)
     groups: list[list[str]] = page.eval_on_selector_all(
         "#results > li",
         "items => items.map(item => Array.from("
@@ -215,6 +226,7 @@ def test_what_presentations_do_not_share_is_shown_on_each(
 ) -> None:
     open_page(page, address)
     search_page(page, "aspegic")
+    open_all(page)
 
     # The two presentations of 1980607 spell the registration number two ways.
     card = '#results > li:has(li[data-cum="1980607-1"])'
@@ -327,3 +339,188 @@ def test_typing_searches_without_pressing_enter(
 
     result = search_registrations(release, "eltrombopag", limit=LIMIT)
     assert shown(page) == expected(result)
+
+
+def codes(groups: list[Registration]) -> list[list[str]]:
+    return [[match.cum for match in group.presentations] for group in groups]
+
+
+def narrowed(result: GroupedResult, name: str, value: str) -> list[Registration]:
+    """The registrations of a whole result, with one value of a column."""
+    kept = [
+        [match for match in group.presentations if getattr(match, name) == value]
+        for group in result.groups
+    ]
+    return [Registration(matches) for matches in kept if matches]
+
+
+@pytest.mark.parametrize(
+    ("name", "key"),
+    [("estadoregistro", "registration"), ("estadocum", "cum"), ("forma", "form")],
+)
+def test_a_filter_keeps_what_has_its_value(
+    page: Page, address: str, release: Path, name: str, key: str
+) -> None:
+    open_page(page, address)
+    whole = search_registrations(release, "lidocaina", limit=100_000)
+    before = search_page(page, "lidocaina")
+
+    page.click(f"[data-filter={name}] > button")
+    option = page.locator(f"#filter-{name} .option").first
+    value = option.locator("span").first.inner_text()
+    count = option.locator(".count").inner_text()
+    option.locator("input").check()
+
+    kept = narrowed(whole, name, value)
+    assert count == f"{len(kept):,}"
+    assert shown(page) == (
+        str(sum(len(group.presentations) for group in kept)),
+        str(len(kept)),
+        codes(kept[:LIMIT]),
+    )
+    assert f"{key}=" in page.url
+
+    # The address brings the same back, and without the filter all return.
+    page.reload()
+    page.wait_for_function("document.body.dataset.state === 'ready'")
+    assert page.get_attribute("#status", "data-registrations") == str(len(kept))
+    page.click("#chosen button")
+    assert shown(page) == before
+    assert page.url == f"{address}?q=lidocaina"
+
+
+def test_order_changes_only_the_order(page: Page, address: str, release: Path) -> None:
+    open_page(page, address)
+    before = search_page(page, "lidocaina")
+
+    page.select_option("#order", "most")
+
+    whole = search_registrations(release, "lidocaina", limit=100_000)
+    by_size = sorted(whole.groups, key=lambda group: -len(group.presentations))
+    assert shown(page) == (before[0], before[1], codes(by_size[:LIMIT]))
+    page.select_option("#order", "")
+    assert shown(page) == before
+
+
+def test_a_suggestion_is_chosen_with_the_keyboard(
+    page: Page, address: str, release: Path
+) -> None:
+    open_page(page, address)
+
+    page.type("#text", "eltrom")
+    page.wait_for_selector("#suggestions:not([hidden])")
+    page.press("#text", "ArrowDown")
+    first = page.locator("#suggestions li").first
+    assert first.get_attribute("aria-selected") == "true"
+    assert page.get_attribute("#text", "aria-activedescendant") == "suggestion-0"
+    text = first.get_attribute("data-text")
+    assert text is not None
+    page.press("#text", "Enter")
+    wait_for(page, text)
+
+    assert page.is_hidden("#suggestions")
+    assert page.input_value("#text") == text
+    assert shown(page) == expected(search_registrations(release, text, limit=LIMIT))
+    assert page.get_attribute("#status", "data-presentations") != "0"
+
+
+def test_escape_closes_the_suggestions_and_keeps_the_text(
+    page: Page, address: str
+) -> None:
+    open_page(page, address)
+
+    page.type("#text", "eltrom")
+    page.wait_for_selector("#suggestions:not([hidden])")
+    page.press("#text", "Escape")
+
+    assert page.is_hidden("#suggestions")
+    assert page.input_value("#text") == "eltrom"
+
+
+def test_a_result_opens_and_its_codes_can_be_copied(
+    page: Page, address: str, release: Path
+) -> None:
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    open_page(page, address)
+    search_page(page, MANY)
+    group = search_registrations(release, MANY, limit=1).groups[0]
+    card = page.locator(".match").first
+    assert card.locator("li[data-cum]").count() == 0
+
+    card.locator(".arrow").click()
+
+    assert card.locator(".arrow").get_attribute("aria-expanded") == "true"
+    card.get_by_text("Copy CUM code").click()
+    page.wait_for_function(
+        "document.querySelector('.match').textContent.includes('Copied')"
+    )
+    copied = page.evaluate("navigator.clipboard.readText()")
+    assert copied.split() == [match.cum for match in group.presentations]
+
+
+def test_a_code_that_is_not_shown_says_where_it_was_found(
+    page: Page, address: str
+) -> None:
+    open_page(page, address)
+
+    search_page(page, "N02BA01")
+
+    assert page.inner_text(".match .through >> nth=0").startswith("Found in: n02ba01")
+
+
+def test_a_search_without_results_says_what_to_do(page: Page, address: str) -> None:
+    open_page(page, address)
+    search_page(page, "lidocaina")
+    page.click("[data-filter=estadocum] > button")
+    page.locator("#filter-estadocum input").first.check()
+
+    search_page(page, "no existe nada asi")
+    assert "not know synonyms" in page.inner_text("#message")
+    assert page.is_hidden("#message button")
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("width", [320, 768, 1280])
+def test_page_fits_the_screen_and_is_always_light(
+    browser: Browser, address: str, width: int, scheme: str
+) -> None:
+    opened = browser.new_page(
+        viewport={"width": width, "height": 800},
+        color_scheme="dark" if scheme == "dark" else "light",
+    )
+    opened.route(f"{address}menu.*", answer_empty)
+    open_page(opened, address, "?q=lidocaina")
+    open_all(opened)
+
+    for name in ("estadoregistro", "estadocum", "forma", "titulares"):
+        opened.click(f"[data-filter={name}] > button")
+        box = opened.locator(f"#filter-{name}").bounding_box()
+        assert box is not None
+        assert box["x"] >= 0
+        assert box["x"] + box["width"] <= width
+        opened.keyboard.press("Escape")
+        assert opened.is_hidden(f"#filter-{name}")
+
+    assert opened.evaluate("document.documentElement.scrollWidth") <= width
+    background = opened.evaluate("getComputedStyle(document.body).backgroundColor")
+    assert background == "rgb(255, 255, 255)"
+    opened.close()
+
+
+def test_a_failed_load_can_be_tried_again(
+    browser: Browser, address: str, release: Path
+) -> None:
+    opened = browser.new_page()
+    opened.route(f"{address}menu.*", answer_empty)
+    opened.route("**/data/meta.json", lambda route: route.fulfill(status=503))
+    opened.goto(f"{address}?q=eltrombopag")
+    opened.wait_for_function("document.body.dataset.state === 'error'")
+    assert "could not be loaded" in opened.inner_text("#status")
+
+    opened.unroute("**/data/meta.json")
+    opened.click("#message button")
+    wait_for(opened, "eltrombopag")
+
+    result = search_registrations(release, "eltrombopag", limit=LIMIT)
+    assert shown(opened) == expected(result)
+    opened.close()
