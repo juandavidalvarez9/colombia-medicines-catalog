@@ -20,9 +20,10 @@ from collections.abc import Iterator
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 import pytest
-from playwright.sync_api import Browser, Page, Route, sync_playwright
+from playwright.sync_api import Browser, Locator, Page, Route, sync_playwright
 
 from colombia_medicines_catalog import demo
 from colombia_medicines_catalog.export import export_release
@@ -510,6 +511,131 @@ def test_page_fits_the_screen_and_is_always_light(
     assert opened.evaluate("document.documentElement.scrollWidth") <= width
     background = opened.evaluate("getComputedStyle(document.body).backgroundColor")
     assert background == "rgb(255, 255, 255)"
+    opened.close()
+
+
+def open_numbers(page: Page, address: str) -> None:
+    """Open the page without a search, with the catalog in numbers drawn."""
+    open_page(page, address)
+    page.wait_for_selector("[data-chart=companies] h3")
+
+
+def numbers(site: Path) -> dict[str, Any]:
+    data: dict[str, Any] = json.loads(
+        (site / demo.DATA / demo.OVERVIEW).read_text(encoding="utf-8")
+    )
+    return data
+
+
+def follow(page: Page, link: Locator) -> None:
+    """The link of a bar opens as many registrations as the bar says."""
+    count = link.get_attribute("data-count")
+    address = link.get_attribute("href")
+    assert address is not None
+
+    link.click()
+
+    assert page.get_attribute("#status", "data-registrations") == count
+    assert unquote(page.url).endswith(unquote(address))
+    assert page.is_hidden("#overview")
+    page.click("#home")
+    assert page.is_visible("#overview")
+    assert page.locator("#results > li").count() == 0
+
+
+def test_the_bars_open_what_they_count(page: Page, address: str) -> None:
+    open_numbers(page, address)
+
+    statuses = page.locator("[data-chart=status] a.bar")
+    for index in range(statuses.count()):
+        follow(page, statuses.nth(index))
+
+    groups = page.locator("[data-chart=groups] button.bar")
+    for index in range(groups.count()):
+        groups.nth(index).click()
+        assert groups.nth(index).get_attribute("aria-pressed") == "true"
+        follow(page, page.locator("[data-chart=groups] .detail a.bar").first)
+
+
+def test_the_companies_follow_the_buttons(page: Page, address: str, site: Path) -> None:
+    open_numbers(page, address)
+    companies = numbers(site)["companies"]
+    chart = page.locator("[data-chart=companies]")
+
+    for role, views in companies["rankings"].items():
+        for view, ranking in views.items():
+            chart.locator(f"[data-choice={role}]").click()
+            chart.locator(f"[data-choice={view}]").click()
+
+            shown_now = chart.locator("button.bar")
+            names = shown_now.locator(".bar-name").all_text_contents()
+            assert names == [one["name"] for one in ranking["top"]]
+            if not names:
+                assert "No company" in chart.inner_text()
+                continue
+            shown_now.last.click()
+            assert chart.locator(".detail h4").text_content() == names[-1]
+            held = chart.locator(".detail a.button")
+            valid = companies["profiles"][names[-1]]["counts"]["holder"]["valid"]
+            assert held.count() == (1 if valid else 0)
+            if valid:
+                assert held.get_attribute("data-count") == str(valid)
+                follow(page, held)
+
+
+def test_the_browser_goes_back_to_the_numbers(page: Page, address: str) -> None:
+    open_numbers(page, address)
+    page.locator("[data-chart=status] a.bar").first.click()
+    assert page.is_hidden("#overview")
+
+    page.go_back()
+
+    page.wait_for_selector("#overview", state="visible")
+    assert page.url == address
+    assert page.is_hidden("#home")
+
+
+def test_the_years_are_read_with_the_keyboard(
+    page: Page, address: str, site: Path
+) -> None:
+    open_numbers(page, address)
+    years = numbers(site)["years"]
+    columns = page.locator("[data-chart=years] [role=slider]")
+
+    columns.press("End")
+
+    last = str(years[-1]["year"])
+    assert columns.get_attribute("aria-valuenow") == last
+    assert page.inner_text("[data-chart=years] .reading").startswith(last)
+    columns.press("Home")
+    assert columns.get_attribute("aria-valuenow") == str(years[0]["year"])
+
+
+@pytest.mark.parametrize("width", [320, 768, 1280])
+def test_the_numbers_fit_the_screen(browser: Browser, address: str, width: int) -> None:
+    opened = browser.new_page(viewport={"width": width, "height": 800})
+    opened.route(f"{address}menu.*", answer_empty)
+    open_numbers(opened, address)
+
+    for summary in opened.locator("#overview summary").all():
+        summary.click()
+
+    assert opened.evaluate("document.documentElement.scrollWidth") <= width
+    opened.close()
+
+
+def test_the_search_works_without_the_numbers(
+    browser: Browser, address: str, release: Path
+) -> None:
+    opened = browser.new_page()
+    opened.route(f"{address}menu.*", answer_empty)
+    opened.route("**/data/overview.json", lambda route: route.fulfill(status=503))
+    open_page(opened, address)
+
+    assert opened.locator("#overview > *").count() == 0
+    assert search_page(opened, "eltrombopag") == expected(
+        search_registrations(release, "eltrombopag", limit=LIMIT)
+    )
     opened.close()
 
 

@@ -3,6 +3,7 @@
 // page only narrow or rearrange those matches.
 
 import * as catalog from "./catalog.js";
+import { draw } from "./overview.js";
 import { copy, dropdown, say } from "./portfolio.js";
 
 const { column, FILTERS } = catalog;
@@ -315,12 +316,19 @@ function show() {
   status.dataset.presentations = asked ? String(found.presentations) : "";
   status.dataset.registrations = asked ? String(found.groups.length) : "";
   by("actions").hidden = !found.groups.length;
-  by("examples").hidden = asked;
+  place(asked);
   for (const name of FILTERS) {
     menus[name].refresh();
   }
   showChosen();
   history.replaceState(null, "", address());
+}
+
+// The catalog in numbers is there until something is asked.
+function place(asked) {
+  by("examples").hidden = asked;
+  by("overview").hidden = asked;
+  by("home").hidden = !asked;
 }
 
 function sentence(asked, narrow) {
@@ -587,20 +595,49 @@ function describe() {
   by("repository").href = meta.repository;
 }
 
-// What the address asks for, before the data arrives.
-function read() {
-  const asked = new URLSearchParams(location.search);
+// Fills the page with what an address asks for. True if it asks something.
+function read(address) {
+  const asked = new URLSearchParams(address);
   if (asked.get("q")) {
     input.value = asked.get("q");
   }
   for (const name of FILTERS) {
+    filters[name].clear();
     asked.getAll(NAMES[name].key).forEach((one) => filters[name].add(one));
   }
   order.value = asked.get("order") ?? "";
   if (order.selectedIndex < 0) {
     order.value = "";
   }
+  return input.value.trim() !== "" || chosen().length > 0;
 }
+
+// Goes to an address of this page without loading the data again.
+function visit(address) {
+  clearTimeout(timer);
+  closeSuggestions();
+  input.value = "";
+  place(read(address));
+  if (document.body.dataset.state === "ready") {
+    run(input.value);
+  }
+}
+
+// The links of the catalog in numbers, and the one that comes back to it. The
+// browser follows them itself when they are opened in another tab.
+document.querySelector("main").addEventListener("click", (event) => {
+  const link = event.target.closest("#home, #overview a[href^='?']");
+  if (!link || event.metaKey || event.ctrlKey || event.shiftKey) {
+    return;
+  }
+  event.preventDefault();
+  const href = link.getAttribute("href");
+  history.pushState(null, "", href);
+  visit(href.startsWith("?") ? href : "");
+  status.focus({ preventScroll: true });
+  by("tools").scrollIntoView?.({ block: "nearest" });
+});
+addEventListener("popstate", () => visit(location.search));
 
 async function start() {
   const progress = by("progress");
@@ -642,5 +679,6 @@ async function start() {
 for (const root of document.querySelectorAll("[data-filter]")) {
   menus[root.dataset.filter] = filterMenu(root);
 }
-read();
+place(read(location.search));
+draw(by("overview"));
 await start();

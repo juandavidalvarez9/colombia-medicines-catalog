@@ -16,6 +16,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - The search page copies registration numbers, CUM codes and the link of a
   search, marks the searched words, and says where it found a word that the
   result does not show, such as an ATC code.
+- Before a search, the search page shows the catalog in numbers: totals,
+  registrations by status, what changed since the previous snapshot, the
+  companies with most registrations as holder, manufacturer or importer,
+  what the valid registrations are for, by ATC group, and their years of
+  issue. The bars of a status or a code open the registrations they count.
+  `colmed demo` writes the counts to `data/overview.json`.
 - The search page shows how much of the data has arrived, and can try again
   when it does not.
 
