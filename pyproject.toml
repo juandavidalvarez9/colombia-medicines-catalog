@@ -4,10 +4,16 @@ version = "1.1.0"
 description = "Search, download and check the CUM of INVIMA, Colombia's register of medicines."
 readme = "README.md"
 requires-python = ">=3.12"
-license = "MIT"
-license-files = ["LICENSE"]
+# The code, the names of the ingredients and the typeface of the page.
+# LICENSE-DATA.md says which is which.
+license = "MIT AND CC-BY-SA-4.0 AND OFL-1.1"
+license-files = [
+    "LICENSE",
+    "LICENSE-DATA.md",
+    "src/colombia_medicines_catalog/site/atkinson-license.txt",
+]
 authors = [{ name = "Juan David Alvarez Gamez" }]
-keywords = ["colombia", "invima", "cum", "medicines", "open data", "duckdb", "parquet"]
+keywords = ["colombia", "invima", "cum", "medicines", "open data", "duckdb", "parquet", "unii"]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Environment :: Console",

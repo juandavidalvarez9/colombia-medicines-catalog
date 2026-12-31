@@ -68,7 +68,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     for attempt in range(1, args.attempts + 1):
         refresh = ["--refresh"] if attempt > 1 else []
         with tempfile.TemporaryDirectory() as empty:
-            env = {**os.environ, "COLMED_CACHE": str(Path(empty) / "cache")}
+            env = {
+                **os.environ,
+                "COLMED_CACHE": str(Path(empty) / "cache"),
+                # Windows writes to a pipe in its own encoding, and the names
+                # with accents would not be read back as UTF-8.
+                "PYTHONIOENCODING": "utf-8",
+            }
             result = subprocess.run(
                 [*uvx(), *refresh, *words[1:]],
                 cwd=empty,

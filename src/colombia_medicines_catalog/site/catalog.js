@@ -5,12 +5,16 @@
 // in the order of the search, with `registro`, a number that the presentations
 // of one registration share, and `texto`, the searchable text in lower case
 // and without accents. A presentation matches when its text contains every
-// word of the search. The matches are grouped by registration, in the order
+// word of the search. Words that are a whole name of one of its substances, or
+// its UNII, match it too. `sustancias` says which they are, by their place in
+// data/substances.json. The matches are grouped by registration, in the order
 // they first give them, as `colmed search` does.
 
 export const column = {};
 export let meta = null;
 export const rows = [];
+export const substances = [];
+const names = new Map(); // the substances that have each name, and each UNII
 
 // The columns that a filter can choose from.
 export const FILTERS = ["estadoregistro", "estadocum", "forma", "titulares"];
@@ -19,6 +23,12 @@ export const FILTERS = ["estadoregistro", "estadocum", "forma", "titulares"];
 // lower(strip_accents(text)): accents first, then case. "ñ" becomes "n".
 export function plain(text) {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
+// The letters and numbers of a text: spaces and hyphens do not tell two names
+// apart.
+function squeezed(text) {
+  return plain(text).replace(/[^a-z0-9]/g, "");
 }
 
 export function words(text) {
@@ -55,6 +65,18 @@ async function bytesOf(response, progress) {
 export async function load(progress = () => {}) {
   rows.length = 0;
   meta = await (await fetchOk("data/meta.json")).json();
+  const known = await (await fetchOk("data/substances.json")).json();
+  substances.splice(0, substances.length, ...known.map(
+    ([name, others, unii, reviewed]) => ({ name, others, unii, reviewed }),
+  ));
+  names.clear();
+  substances.forEach(({ name, others, unii }, place) => {
+    for (const text of [name, ...others, unii].filter(Boolean)) {
+      const key = squeezed(text);
+      const item = { text, of: name, place, code: text === unii };
+      names.set(key, [...names.get(key) ?? [], item]);
+    }
+  });
   meta.columns.forEach((name, index) => {
     column[name] = index;
   });
@@ -72,14 +94,16 @@ export async function load(progress = () => {}) {
   // saves memory. The searchable text is nearly always unique.
   const seen = new Map();
   const share = (cell, index) => {
-    if (typeof cell !== "string" || index === column.texto) {
+    const list = Array.isArray(cell);
+    if ((typeof cell !== "string" && !list) || index === column.texto) {
       return cell;
     }
-    const kept = seen.get(cell);
+    const key = list ? `[${cell}]` : cell;
+    const kept = seen.get(key);
     if (kept !== undefined) {
       return kept;
     }
-    seen.set(cell, cell);
+    seen.set(key, cell);
     return cell;
   };
   const add = (line) => rows.push(JSON.parse(line).map(share));
@@ -117,12 +141,81 @@ export function countRegistrations(some) {
   return new Set(some.map((row) => row[column.registro])).size;
 }
 
-// The presentations whose text contains every word.
-export function matching(text) {
+// The whole names that a search has, such as "vitamina c" in "vitamina c 500".
+// A name inside a longer one does not count: "alcohol isopropílico" does not
+// mention alcohol.
+function mentions(wanted) {
+  const found = [];
+  for (let size = wanted.length; size > 0; size -= 1) {
+    for (let start = 0; start + size <= wanted.length; start += 1) {
+      const stop = start + size;
+      const inside = found.some((one) => one.start <= start && stop <= one.stop);
+      const has = names.get(squeezed(wanted.slice(start, stop).join("")));
+      if (has && !inside) {
+        found.push({ start, stop, names: has });
+      }
+    }
+  }
+  return found.sort((a, b) => a.start - b.start);
+}
+
+// Each word of a search, with the places of the substances that it can stand
+// for: as part of a name or as a UNII. `asWritten` leaves both out.
+function asked(text, asWritten = false) {
   const wanted = words(text);
-  const texto = column.texto;
+  const found = asWritten ? [] : mentions(wanted);
+  return wanted.map((word, at) => {
+    const items = found
+      .filter((one) => one.start <= at && at < one.stop)
+      .flatMap((one) => one.names);
+    return {
+      word,
+      any: new Set(items.map((item) => item.place)),
+      code: new Set(items.filter((item) => item.code).map((item) => item.place)),
+    };
+  });
+}
+
+const has = (row, places) =>
+  places.size > 0 && row[column.sustancias].some((place) => places.has(place));
+
+const written = (row, { word, code }) =>
+  row[column.texto].includes(word) || has(row, code);
+
+// The presentations that have every word. `asWritten` leaves out the other
+// names and the UNII.
+export function matching(text, asWritten = false) {
+  const wanted = asked(text, asWritten);
   return rows.filter((row) =>
-    row[texto] !== null && wanted.every((word) => row[texto].includes(word)));
+    row[column.texto] !== null &&
+    wanted.every(({ word, any }) => row[column.texto].includes(word) || has(row, any)));
+}
+
+// Whether only another name found a registration: none of its presentations
+// that match has every word written.
+export function byName(text) {
+  const wanted = asked(text);
+  return (group) =>
+    !group.some((row) => wanted.every((one) => written(row, one)));
+}
+
+// The names that found it, as `colmed search` tells them.
+export function foundBy(text, group) {
+  if (!byName(text)(group)) {
+    return [];
+  }
+  const [first] = group;
+  const missing = asked(text).map((one) => !written(first, one));
+  return mentions(words(text))
+    .filter(({ start, stop }) => missing.slice(start, stop).includes(true))
+    .flatMap((one) => one.names)
+    .filter((item) => first[column.sustancias].includes(item.place));
+}
+
+// The substances of a registration, in the order its presentations give them.
+export function substancesOf(group) {
+  return [...new Set(group.flatMap((row) => row[column.sustancias]))]
+    .map((place) => substances[place]);
 }
 
 // `filters` has a Set of values for each column; an empty one asks nothing.
@@ -201,6 +294,7 @@ export function split(group) {
 // What the search box can suggest: the ingredients, companies and products of
 // the data, those with most registrations first. Made once, when needed. Two
 // spellings that the search takes as one, with and without accents, are one.
+// An ingredient that is another name of a substance says of which.
 const KINDS = [
   { kind: "Ingredient", name: "principios", join: " + ", most: 3 },
   { kind: "Company", name: "titulares", join: " / ", most: 2 },
@@ -211,6 +305,12 @@ let known = null;
 
 function learn() {
   const firsts = grouped(rows).map((group) => group[0]);
+  const used = new Map();
+  for (const row of firsts) {
+    for (const place of row[column.sustancias]) {
+      used.set(place, (used.get(place) ?? 0) + 1);
+    }
+  }
   return KINDS.map(({ kind, name, join, most }) => {
     const items = new Map();
     for (const row of firsts) {
@@ -220,6 +320,19 @@ function learn() {
           const key = plain(text);
           const item = items.get(key) ?? { kind, text, plain: key, count: 0 };
           item.count += 1;
+          items.set(key, item);
+        }
+      }
+    }
+    if (kind === "Ingredient") {
+      for (const [place, count] of used) {
+        const { name, others } = substances[place];
+        for (const text of [name, ...others]) {
+          const key = plain(text);
+          const item = items.get(key) ?? { kind, text, plain: key, count };
+          if (text !== name) {
+            item.same = name;
+          }
           items.set(key, item);
         }
       }

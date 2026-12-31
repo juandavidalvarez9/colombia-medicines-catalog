@@ -13,9 +13,13 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/demo.yml"
+      - "src/colombia_medicines_catalog/companies.py"
       - "src/colombia_medicines_catalog/demo.py"
+      - "src/colombia_medicines_catalog/overview.py"
       - "src/colombia_medicines_catalog/search.py"
       - "src/colombia_medicines_catalog/site/**"
+      - "src/colombia_medicines_catalog/substances.py"
+      - "src/colombia_medicines_catalog/ingredients/**"
       - "tests/test_demo.py"
       - "tests/test_demo_browser.py"
       - "uv.lock"
@@ -24,9 +28,13 @@ on:
   pull_request:
     paths:
       - ".github/workflows/demo.yml"
+      - "src/colombia_medicines_catalog/companies.py"
       - "src/colombia_medicines_catalog/demo.py"
+      - "src/colombia_medicines_catalog/overview.py"
       - "src/colombia_medicines_catalog/search.py"
       - "src/colombia_medicines_catalog/site/**"
+      - "src/colombia_medicines_catalog/substances.py"
+      - "src/colombia_medicines_catalog/ingredients/**"
       - "tests/test_demo.py"
       - "tests/test_demo_browser.py"
       - "uv.lock"

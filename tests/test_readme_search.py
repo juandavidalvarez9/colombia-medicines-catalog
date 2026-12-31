@@ -141,6 +141,20 @@ def test_a_search_that_finds_presentations_passes(
     assert GOOD in capsys.readouterr().out
 
 
+def test_names_with_accents_are_read_as_written(
+    fake_uvx: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Windows writes to a pipe in its own encoding, unless it is told not to."""
+    monkeypatch.setenv("PYTHONIOENCODING", "cp1252")
+    answer(fake_uvx, "last", 0, GOOD + "    UNII: Acetaminofén 362O9ITL9D\n")
+
+    assert readme_search.main([]) == 0
+
+    assert "Acetaminofén 362O9ITL9D" in capsys.readouterr().out
+
+
 def test_a_failed_search_is_tried_again_and_then_fails(
     fake_uvx: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

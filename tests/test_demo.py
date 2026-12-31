@@ -14,7 +14,7 @@ from typing import Any
 import duckdb
 import pytest
 
-from colombia_medicines_catalog import demo
+from colombia_medicines_catalog import demo, substances
 from colombia_medicines_catalog.cli import main
 from colombia_medicines_catalog.export import MANIFEST, export_release
 from colombia_medicines_catalog.search import (
@@ -45,6 +45,10 @@ SEARCHES = (
     "%",  # not a wildcard
     "_",
     "' OR 1=1 --",
+    "aspirina",  # another name of the ingredient, and no text has it
+    "aspirina 500",
+    "acido acetilsalicilico",  # only the name of its ATC code is so
+    "R16CO5Y76E",  # a UNII
     "invima",  # more matches than the page shows at once
     "no existe nada asi",
 )
@@ -76,6 +80,13 @@ def read_meta(site: Path) -> dict[str, Any]:
     return data
 
 
+def read_substances(site: Path) -> list[list[Any]]:
+    data: list[list[Any]] = json.loads(
+        (site / demo.DATA / demo.SUBSTANCES).read_text(encoding="utf-8")
+    )
+    return data
+
+
 def presentations(release: Path) -> int:
     manifest = json.loads((release / MANIFEST).read_text(encoding="utf-8"))
     rows = next(t["rows"] for t in manifest["tables"] if t["name"] == "presentaciones")
@@ -94,6 +105,7 @@ def test_site_has_the_page_and_its_data(site: Path) -> None:
     for name in demo.PAGE:
         assert (site / name).is_file(), name
     assert (site / demo.DATA / demo.ROWS).is_file()
+    assert (site / demo.DATA / demo.SUBSTANCES).is_file()
     assert (site / demo.DATA / demo.META).is_file()
     assert (site / demo.DATA / demo.OVERVIEW).is_file()
 
@@ -155,15 +167,33 @@ def test_a_registration_has_one_number(site: Path, release: Path) -> None:
 def test_rows_in_order_give_what_the_search_gives(
     site: Path, release: Path, text: str
 ) -> None:
-    """The page keeps the rows whose text contains every word, in file order,
-    and groups them by registration number, in the order it first meets them.
+    """The page keeps the rows that have every word, in their text or in a name
+    of one of their substances, in file order. It groups them by registration
+    number, in the order it first meets them.
 
     Done here with DuckDB's own normalization of the words, it must give
     the same registrations, with the same presentations in the same order,
     as `colmed search`.
     """
     words = [normalized(word) for word in text.split()]
-    kept = [row for row in read_rows(site) if all(w in row[-1] for w in words)]
+    names = read_substances(site)
+    place = read_meta(site)["columns"].index("sustancias")
+    mentions = substances.mentions(text.split())
+
+    def has(row: list[Any], number: int) -> bool:
+        wanted = {
+            name.of.name
+            for one in mentions
+            if one.start <= number < one.stop
+            for name in one.names
+        }
+        return words[number] in row[-1] or any(
+            names[i][0] in wanted for i in row[place]
+        )
+
+    kept = [
+        row for row in read_rows(site) if all(has(row, n) for n in range(len(words)))
+    ]
     groups: dict[int, list[str]] = {}
     for row in kept:
         groups.setdefault(row[-2], []).append(row[0])
@@ -182,6 +212,16 @@ def test_searchable_text_is_lower_case_without_accents(site: Path) -> None:
     assert not any(letter in text for text in texts for letter in "áéíóúñ")
 
 
+def test_the_substances_of_the_release_have_their_names_and_code(site: Path) -> None:
+    names = read_substances(site)
+    place = read_meta(site)["columns"].index("sustancias")
+
+    assert ["Ácido acetilsalicílico", ["Aspirina"], "R16CO5Y76E", False] in names
+    # Only the ones that a presentation has, and all of them.
+    used = {number for row in read_rows(site) for number in row[place]}
+    assert used == set(range(len(names)))
+
+
 def test_meta_tells_the_page_what_it_shows(site: Path, release: Path) -> None:
     manifest = json.loads((release / MANIFEST).read_text(encoding="utf-8"))
 
@@ -198,6 +238,11 @@ def test_meta_tells_the_page_what_it_shows(site: Path, release: Path) -> None:
         "attribution": manifest["attribution"],
         "release_url": (f"{demo.REPOSITORY}/releases/tag/data-{manifest['snapshot']}"),
         "repository": demo.REPOSITORY,
+        "substances": {
+            "repository": substances.source()["repository"],
+            "commit": substances.source()["commit"],
+            "license": substances.source()["license"],
+        },
     }
 
 
@@ -207,7 +252,7 @@ def test_same_release_builds_the_same_data(
     again = tmp_path / "site"
     demo.build_site(release, again)
 
-    for name in (demo.ROWS, demo.META, demo.OVERVIEW):
+    for name in (demo.ROWS, demo.SUBSTANCES, demo.META, demo.OVERVIEW):
         assert (again / demo.DATA / name).read_bytes() == (
             site / demo.DATA / name
         ).read_bytes(), name
@@ -253,6 +298,7 @@ def test_cli_demo_builds_the_site_and_says_what_it_holds(
     assert out == [
         f"Search demo for the snapshot of {snapshot} written to {dest}",
         f"  {presentations(release):,} presentations, data {size / 1e6:.1f} MB",
+        "  100.0% of them with an ingredient of the list of names",
         f"  Try it: uv run python -m http.server --directory {dest}",
     ]
 

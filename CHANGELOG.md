@@ -8,6 +8,19 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `colmed search` and the search page find an active ingredient by any of its
+  names in Spanish, or by its UNII: `aspirina` also finds "ACIDO ACETIL
+  SALICILICO". Only whole names count, and nothing that was found before is
+  lost. A registration that only another name found says which one.
+  `colmed search --as-written`, and "Only as written" on the page, leave the
+  other names out.
+- Each registration shows the UNII of its ingredients. The page links each code
+  to the FDA's page and says whether a person has reviewed it.
+- The package has the names and the codes, a copy of a part of the lists of the
+  Colombian medicines normalizer, under CC BY-SA 4.0. See
+  `docs/names-and-unii.md` and `LICENSE-DATA.md`.
+- `colmed demo` writes `data/substances.json`, and prints the part of the
+  presentations that have an ingredient of the list.
 - The search page carries the menu that the products of the portfolio share.
 - The search page suggests ingredients, companies and products while you type.
 - The search page filters the matches by registration status, CUM status,
@@ -27,6 +40,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The license of the package is now `MIT AND CC-BY-SA-4.0 AND OFL-1.1`. The code
+  is still MIT; the other two are of the names and of the typeface of the page.
 - The search page has the style that the products of the portfolio share, and
   is always light. Each registration shows how many of its presentations match
   and opens to list them. What it finds, and its order, is the same.

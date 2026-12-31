@@ -63,6 +63,13 @@ Showing the first 1 of 122 registrations; use --limit to see more.
   accents do not matter. The search reads the product name, the registration
   number, the CUM code, the expediente, the active ingredients, the ATC codes
   and the companies.
+- From version 1.2.0, and on the search page, a whole name of an active
+  ingredient finds the registrations that write another one: `aspirina` finds
+  "ACIDO ACETIL SALICILICO". So does its UNII, the code that the FDA gives a
+  substance, which each registration shows. The result says which name found
+  it, and `--as-written` leaves the other names out.
+  [Other names and UNII](https://github.com/juandavidalvarez9/colombia-medicines-catalog/blob/main/docs/names-and-unii.md)
+  says where they come from and how good they are: most are not reviewed.
 - The matches are grouped by registration. Each registration shows once its
   product, registration number, status, form, active ingredients and holder;
   below them come its presentations that match, each with its CUM code, its
@@ -179,8 +186,10 @@ colmed 1.1.0
   medicine with INVIMA before you rely on it.
 - A snapshot can be up to a week older than the source, because the source
   is read every Monday.
-- The search compares words as they are written: it does not know synonyms
-  or fix spelling. "paracetamol" does not find "ACETAMINOFEN".
+- The search knows other names of 140 substances, in Spanish. It does not
+  know the names in English or fix the spelling of a search. The names and the
+  UNII are a proposal: a person has reviewed 86 of the 2,102 codes, and nobody
+  which names go together.
 - The charts of companies count registrations, not sales. A registration
   counts for the holder it has now, which may not be the one that applied
   for it. Subsidiaries and names with a spelling mistake are counted apart.
@@ -188,7 +197,7 @@ colmed 1.1.0
   packages makes a long entry: the largest registration has 301.
 - The first search needs the internet, and GitHub allows 60 requests an hour
   without a token; set `GITHUB_TOKEN` to have more.
-- The search page downloads about 7 MB and needs a recent browser: Chrome
+- The search page downloads about 8 MB and needs a recent browser: Chrome
   80, Firefox 113 or Safari 16.4, or newer.
 - `cambios` compares a snapshot only with the one before it. After a change
   to the tables of this project, the first snapshot is not compared.
@@ -201,6 +210,8 @@ The code is under the [MIT license](https://github.com/juandavidalvarez9/colombi
 The data comes from INVIMA, Código Único de Medicamentos (datos.gov.co), under
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/): if you
 publish data made from it, give the same attribution and use the same
-license.
+license. The names and the UNII of the ingredients, inside the package, are
+under the same license, with
+[their own credits](https://github.com/juandavidalvarez9/colombia-medicines-catalog/blob/main/LICENSE-DATA.md).
 The typeface of the search page, Atkinson Hyperlegible Next, is under the
 [SIL Open Font License](https://github.com/juandavidalvarez9/colombia-medicines-catalog/blob/main/src/colombia_medicines_catalog/site/atkinson-license.txt).

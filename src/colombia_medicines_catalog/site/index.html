@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="only light">
     <title>Colombian medicines catalog: search the CUM</title>
-    <meta name="description" content="Search the Código Único de Medicamentos (CUM) of INVIMA by product, active ingredient, code or company.">
+    <meta name="description" content="Search the Código Único de Medicamentos (CUM) of INVIMA by product, active ingredient and its other names, UNII, code or company.">
     <!-- No icon file: an empty one stops the browser asking for one. -->
     <link rel="icon" href="data:,">
     <!-- The style that the products share. This is a copy: its source is in
@@ -28,8 +28,9 @@
       <h1>Colombian medicines catalog</h1>
       <p class="lead">
         Search the <span lang="es">Código Único de Medicamentos</span> (CUM)
-        of INVIMA by product, active ingredient, code or company. Accents and
-        case do not matter.
+        of INVIMA by product, active ingredient, code or company. Another name
+        of an ingredient, or its UNII, finds it too. Accents and case do not
+        matter.
       </p>
       <form id="search" role="search">
         <label class="label" for="text">Search</label>
@@ -48,6 +49,7 @@
       <p class="row examples" id="examples">
         <span>Try</span>
         <button class="button small" type="button">acetaminofen 500</button>
+        <button class="button small" type="button">aspirina</button>
         <button class="button small" type="button">N02BE01</button>
         <button class="button small" type="button">tecnoquimicas</button>
       </p>
@@ -59,6 +61,7 @@
         <div class="dropdown" data-filter="estadocum"></div>
         <div class="dropdown" data-filter="forma"></div>
         <div class="dropdown" data-filter="titulares"></div>
+        <button class="button" id="as-written" type="button" aria-pressed="false">Only as written</button>
         <label class="order">
           <span>Order</span>
           <select class="select" id="order">
@@ -97,6 +100,14 @@
         <a id="release" href="#">…</a>.
         <span id="attribution"></span>
         License: <a id="license" href="#">…</a>.
+      </p>
+      <p>
+        Names and UNII of the ingredients: from the
+        <a id="names-source" href="#">Colombian medicines normalizer</a>,
+        <a id="names-license" href="#">…</a>. They were joined by rules and by
+        hand, and nobody has reviewed most of them. The UNII is the FDA's code
+        of the substance, without the salt that the product declares. One
+        substance does not mean that two medicines can replace each other.
       </p>
       <p>
         This page is not official INVIMA information and is not medical
