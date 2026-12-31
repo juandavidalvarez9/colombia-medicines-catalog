@@ -1,0 +1,414 @@
+/* Portfolio style 1.0: the colors, type and controls that every product page
+   shares. The source is juandavidalvarez9.github.io/static. Each repository
+   carries its own copy, so a page never depends on another site to look
+   right. What only one page needs goes in that page's style.css. */
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("atkinson.woff2") format("woff2");
+}
+
+:root {
+  /* "only" also stops a browser from darkening the page on its own. */
+  color-scheme: only light;
+  --ink: #1b1f3b;
+  --muted: #565b73;
+  --line: #d9dae3;
+  --page: #ffffff;
+  --foil: #f1f1ed;
+  --edge: #767b91;
+  --accent: #1f3fd0;
+  --accent-deep: #172f9e;
+  --accent-soft: #e8ecff;
+  --on-accent: #ffffff;
+  --pill: #ffc629;
+  --sun: #ffe07a;
+  --good: #12633a;
+  --good-soft: #e0f2e7;
+  --bad: #a3231f;
+  --bad-soft: #fdeceb;
+  --gutter: clamp(1rem, 4vw, 2.5rem);
+  --wide: 72rem;
+  font-family: "Atkinson Hyperlegible Next", system-ui, -apple-system,
+    "Segoe UI", Roboto, sans-serif;
+  line-height: 1.5;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  overflow-wrap: break-word;
+}
+
+/* The width of the content. Colors can still reach the edges of the screen. */
+.wrap {
+  padding-inline: max(var(--gutter), calc((100% - var(--wide)) / 2));
+}
+
+/* The field of color that opens a page, from edge to edge. */
+.band {
+  background: var(--sun);
+}
+
+.band .lead {
+  color: inherit;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: clamp(2rem, 1.3rem + 3vw, 3.25rem);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+}
+
+h2 {
+  font-size: 1.5rem;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+}
+
+h3 {
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+p {
+  margin: 0;
+  max-width: 68ch;
+}
+
+a {
+  color: var(--accent);
+  text-underline-offset: 0.2em;
+}
+
+a:hover {
+  color: var(--accent-deep);
+}
+
+.lead {
+  margin-top: 0.75rem;
+  color: var(--muted);
+  font-size: 1.15rem;
+}
+
+.note {
+  color: var(--muted);
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Buttons. A link that acts as a button takes the same class. */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0.4rem 1.1rem;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  background: var(--page);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.button:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+
+.button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.button.primary:hover {
+  border-color: var(--accent-deep);
+  background: var(--accent-deep);
+}
+
+.button.plain {
+  border-color: transparent;
+  color: var(--accent);
+}
+
+.button.small {
+  min-height: 2rem;
+  padding: 0.2rem 0.75rem;
+  font-size: 0.95rem;
+}
+
+.button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* A mark that points down, and up when its button has opened something. */
+.arrow::after {
+  content: "";
+  width: 0.5em;
+  height: 0.5em;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-0.12em) rotate(45deg);
+  transition: transform 0.15s;
+}
+
+.arrow[aria-expanded="true"]::after,
+details[open] > .arrow::after {
+  transform: translateY(0.12em) rotate(225deg);
+}
+
+/* Fields. */
+.field,
+.select {
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.4rem 1rem;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  background-color: var(--page);
+  color: var(--ink);
+  font: inherit;
+}
+
+.field::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.label {
+  display: block;
+  margin-bottom: 0.4rem;
+  font-weight: 700;
+}
+
+/* A search: one capsule with its button inside. */
+.search {
+  display: flex;
+  gap: 0.35rem;
+  padding: 0.35rem;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--page);
+}
+
+.search:focus-within {
+  border-color: var(--accent);
+  outline: 3px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.4rem 0.25rem 0.4rem 1rem;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 1.1rem;
+}
+
+.search input:focus {
+  outline: none;
+}
+
+.search input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+/* A button that opens a panel. portfolio.js moves it. */
+.dropdown {
+  position: relative;
+}
+
+.panel {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 0.4rem);
+  left: 0;
+  width: max-content;
+  min-width: 100%;
+  max-width: min(24rem, calc(100vw - 2rem));
+  max-height: min(24rem, 70vh);
+  overflow: auto;
+  padding: 0.5rem;
+  border: 1px solid var(--edge);
+  border-radius: 1rem;
+  background: var(--page);
+  color: var(--ink);
+  box-shadow: 0 1rem 2.5rem rgb(27 31 59 / 0.18);
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 2.5rem;
+  padding: 0.35rem 0.6rem;
+  border-radius: 0.6rem;
+  cursor: pointer;
+}
+
+.option:hover,
+.option[aria-selected="true"] {
+  background: var(--accent-soft);
+}
+
+.option input {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.option .count {
+  margin-left: auto;
+  padding-left: 0.75rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Small marks with a word in them. The word says it; the color helps. */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.1rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--page);
+  font-size: 0.95rem;
+}
+
+.badge::before {
+  content: "";
+  flex: none;
+  width: 0.55rem;
+  height: 0.55rem;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+}
+
+.badge.good {
+  border-color: transparent;
+  background: var(--good-soft);
+  color: var(--good);
+}
+
+.badge.good::before {
+  background: currentColor;
+}
+
+/* A capsule tells how far a product is: full, half full or empty. */
+.capsule {
+  display: inline-block;
+  flex: none;
+  width: 3rem;
+  height: 1.35rem;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent) 50%, var(--pill) 50%);
+}
+
+.capsule.in_progress {
+  background: linear-gradient(90deg, var(--accent) 50%, var(--page) 50%);
+}
+
+.capsule.planned {
+  border: 2px dashed var(--edge);
+  background: var(--page);
+}
+
+/* What the page is doing, or why it has nothing to show. */
+.message {
+  padding: 1.25rem 1.5rem;
+  border-radius: 1rem;
+  background: var(--foil);
+}
+
+.message.bad {
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+
+.message .button {
+  margin-top: 0.75rem;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+mark {
+  background: #ffe28a;
+  color: inherit;
+}
+
+.site-footer {
+  margin-top: 4rem;
+  padding-block: 1.5rem 3rem;
+  background: var(--foil);
+}
+
+.site-footer p + p {
+  margin-top: 0.5rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -9,6 +9,21 @@ and versions follow [Semantic Versioning](https://semver.org/).
 ### Added
 
 - The search page carries the menu that the products of the portfolio share.
+- The search page suggests ingredients, companies and products while you type.
+- The search page filters the matches by registration status, CUM status,
+  dosage form and holder, and can order them by product or by number of
+  presentations. The address keeps the search, the filters and the order.
+- The search page copies registration numbers, CUM codes and the link of a
+  search, marks the searched words, and says where it found a word that the
+  result does not show, such as an ATC code.
+- The search page shows how much of the data has arrived, and can try again
+  when it does not.
+
+### Changed
+
+- The search page has the style that the products of the portfolio share, and
+  is always light. Each registration shows how many of its presentations match
+  and opens to list them. What it finds, and its order, is the same.
 
 ## [1.1.0] - 2026-12-08
 

@@ -184,3 +184,5 @@ The data comes from INVIMA, Código Único de Medicamentos (datos.gov.co), under
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/): if you
 publish data made from it, give the same attribution and use the same
 license.
+The typeface of the search page, Atkinson Hyperlegible Next, is under the
+[SIL Open Font License](https://github.com/juandavidalvarez9/colombia-medicines-catalog/blob/main/src/colombia_medicines_catalog/site/atkinson-license.txt).

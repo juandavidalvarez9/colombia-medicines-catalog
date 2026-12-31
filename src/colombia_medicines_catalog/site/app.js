@@ -1,139 +1,48 @@
-// The search demo: finds presentations in the browser, as `colmed search` does.
-//
-// data/presentaciones.ndjson.gz has one JSON array per presentation, already
-// in the order of the search, with `registro`, a number that the presentations
-// of one registration share, and `texto`, the searchable text in lower case
-// and without accents. A presentation matches when its text contains every
-// word of the search. The page groups the matches by registration, in the
-// order it first meets them, and shows the first registrations.
+// The search page: it shows what catalog.js finds, which is what
+// `colmed search` finds, in the same order. The filters and the order of the
+// page only narrow or rearrange those matches.
 
-const form = document.getElementById("search");
-const input = document.getElementById("text");
-const button = form.querySelector("button");
-const status = document.getElementById("status");
-const results = document.getElementById("results");
-const more = document.getElementById("more");
+import * as catalog from "./catalog.js";
+import { copy, dropdown, say } from "./portfolio.js";
 
-const column = {};
-let meta = null;
-let rows = [];
-let found = { presentations: 0, groups: [] };
+const { column, FILTERS } = catalog;
+const by = (id) => document.getElementById(id);
+
+const form = by("search");
+const input = by("text");
+const status = by("status");
+const results = by("results");
+const more = by("more");
+const message = by("message");
+const list = by("suggestions");
+const order = by("order");
+
+// What each filter is called, in the page and in its address.
+const NAMES = {
+  estadoregistro: { label: "Registration", key: "registration" },
+  estadocum: { label: "CUM code", key: "cum" },
+  forma: { label: "Dosage form", key: "form" },
+  titulares: { label: "Holder", key: "holder" },
+};
+const LABELS = {
+  producto: "Product",
+  registrosanitario: "Registration number",
+  principios: "Ingredients",
+  forma: "Form",
+  estadoregistro: "Registration",
+  titulares: "Holder",
+};
+const SEARCHABLE = 12; // a filter with more values has its own search box
+const LISTED = 50; // values that a filter lists at once
+
+const filters = Object.fromEntries(FILTERS.map((name) => [name, new Set()]));
+const menus = {};
+let query = "";
+let matches = []; // the presentations that have the words
+let all = 0; // the registrations of those presentations
+let found = { presentations: 0, groups: [] }; // the same, after the filters
 let shown = 0;
 let timer = 0;
-
-// The words of a search, made comparable as the search makes them with
-// lower(strip_accents(word)): accents first, then case. "ñ" becomes "n".
-function words(text) {
-  return text
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((word) => word.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase());
-}
-
-async function fetchOk(url) {
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`${url}: HTTP ${response.status}`);
-  }
-  return response;
-}
-
-async function load() {
-  meta = await (await fetchOk("data/meta.json")).json();
-  meta.columns.forEach((name, index) => {
-    column[name] = index;
-  });
-  const bytes = new Uint8Array(
-    await (await fetchOk("data/presentaciones.ndjson.gz")).arrayBuffer(),
-  );
-  let stream = new Blob([bytes]).stream();
-  // A server may send the file already unpacked; packed data starts 1f 8b.
-  if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
-    stream = stream.pipeThrough(new DecompressionStream("gzip"));
-  }
-  const reader = stream.pipeThrough(new TextDecoderStream()).getReader();
-  // Many values repeat (form, status, holder): keep one copy of each, which
-  // saves memory. The searchable text is nearly always unique.
-  const seen = new Map();
-  const share = (cell, index) => {
-    if (typeof cell !== "string" || index === column.texto) {
-      return cell;
-    }
-    const kept = seen.get(cell);
-    if (kept !== undefined) {
-      return kept;
-    }
-    seen.set(cell, cell);
-    return cell;
-  };
-  const add = (line) => rows.push(JSON.parse(line).map(share));
-  let rest = "";
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) {
-      break;
-    }
-    const lines = (rest + value).split("\n");
-    rest = lines.pop();
-    for (const line of lines) {
-      if (line) {
-        add(line);
-      }
-    }
-  }
-  if (rest) {
-    add(rest);
-  }
-  if (rows.length !== meta.presentations) {
-    throw new Error(
-      `the data has ${rows.length} presentations, not ${meta.presentations}`,
-    );
-  }
-  const registrations = new Set(rows.map((row) => row[column.registro])).size;
-  if (registrations !== meta.registrations) {
-    throw new Error(
-      `the data has ${registrations} registrations, not ${meta.registrations}`,
-    );
-  }
-}
-
-// The matches, grouped by registration in the order the rows first give them.
-function find(text) {
-  const wanted = words(text);
-  const texto = column.texto;
-  const groups = new Map();
-  let presentations = 0;
-  for (const row of rows) {
-    if (row[texto] !== null && wanted.every((word) => row[texto].includes(word))) {
-      presentations += 1;
-      const key = row[column.registro];
-      const group = groups.get(key);
-      if (group) {
-        group.push(row);
-      } else {
-        groups.set(key, [row]);
-      }
-    }
-  }
-  return { presentations, groups: [...groups.values()] };
-}
-
-// What all the presentations of a registration have alike is shown once;
-// a field that differs between them is shown on each, as `colmed search` does.
-function split(group) {
-  const shared = new Map();
-  const own = [];
-  for (const name of meta.registration_fields) {
-    const index = column[name];
-    const first = group[0][index];
-    if (group.every((row) => row[index] === first)) {
-      shared.set(name, first);
-    } else {
-      own.push(name);
-    }
-  }
-  return { shared, own };
-}
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -146,77 +55,11 @@ function element(tag, className, text) {
   return node;
 }
 
-function value(row, name) {
-  return row[column[name]] ?? "—";
-}
-
-function badge(label, text, good) {
-  return element("span", good ? "badge good" : "badge", `${label}: ${text}`);
-}
-
-const LABELS = {
-  producto: "Product",
-  registrosanitario: "Registration number",
-  principios: "Ingredients",
-  forma: "Form",
-  estadoregistro: "Registration",
-  titulares: "Holder",
-};
-
-function registration(group) {
-  const { shared, own } = split(group);
-  const first = group[0];
-  const has = (name) => shared.has(name);
-  const text = (name) => shared.get(name) ?? "—";
-  const head = element("div", "registration");
-  const expediente = first[column.cum].split("-")[0];
-  head.append(element("h2", "", shared.get("producto") || `Expediente ${expediente}`));
-  const about = ["principios", "forma"].filter(has).map(text);
-  if (about.length) {
-    head.append(element("p", "ingredients", about.join(" · ")));
-  }
-  const codes = element("p", "codes");
-  if (has("registrosanitario")) {
-    codes.append(element("span", "", text("registrosanitario")));
-  }
-  if (has("estadoregistro")) {
-    codes.append(badge("Registration", text("estadoregistro"),
-      shared.get("estadoregistro") === "Vigente"));
-  }
-  if (codes.childElementCount) {
-    head.append(codes);
-  }
-  if (has("titulares")) {
-    head.append(element("p", "holders", `Holder: ${text("titulares")}`));
-  }
-  const list = element("ul", "presentations");
-  list.append(...group.map((row) => presentation(row, own)));
-  const node = element("li", "match");
-  node.dataset.registro = first[column.registro];
-  node.append(head, list);
+function button(className, text, action) {
+  const node = element("button", className, text);
+  node.type = "button";
+  node.addEventListener("click", () => action(node));
   return node;
-}
-
-function presentation(row, own) {
-  const node = element("li", "presentation");
-  node.dataset.cum = row[column.cum];
-  const codes = element("p", "codes");
-  codes.append(
-    element("span", "", `CUM ${row[column.cum]}`),
-    badge("CUM", value(row, "estadocum"), row[column.estadocum] === "Activo"),
-  );
-  node.append(codes, element("p", "package", value(row, "empaque")));
-  for (const name of own) {
-    node.append(element("p", "own", `${LABELS[name]}: ${value(row, name)}`));
-  }
-  return node;
-}
-
-function showMore() {
-  const next = found.groups.slice(shown, shown + meta.limit);
-  results.append(...next.map(registration));
-  shown += next.length;
-  more.hidden = shown >= found.groups.length;
 }
 
 function plural(count, one, many) {
@@ -228,78 +71,576 @@ function counted(presentations, registrations) {
     plural(registrations, "registration", "registrations");
 }
 
+// The text with the searched words marked. They are compared without accents
+// or case, so the place of each letter of the plain text is kept.
+function marked(node, text) {
+  let plain = "";
+  const place = [];
+  let at = 0;
+  for (const letter of text) {
+    const made = catalog.plain(letter);
+    plain += made;
+    for (let i = 0; i < made.length; i += 1) {
+      place.push([at, at + letter.length]);
+    }
+    at += letter.length;
+  }
+  const on = new Array(text.length).fill(false);
+  for (const word of catalog.words(query)) {
+    for (let i = plain.indexOf(word); i >= 0; i = plain.indexOf(word, i + 1)) {
+      on.fill(true, place[i][0], place[i + word.length - 1][1]);
+    }
+  }
+  for (let from = 0; from < text.length;) {
+    let to = from + 1;
+    while (to < text.length && on[to] === on[from]) {
+      to += 1;
+    }
+    const part = text.slice(from, to);
+    node.append(on[from] ? element("mark", "", part) : part);
+    from = to;
+  }
+  return node;
+}
+
+// Results.
+
+function value(row, name) {
+  return row[column[name]] ?? "—";
+}
+
+function badge(text, good) {
+  return element("span", good ? "badge good" : "badge", text);
+}
+
+// The searchable text has more than the page shows, such as ATC codes and
+// manufacturers. When a word was found only there, this says where.
+function through(row) {
+  const visible = ["producto", "registrosanitario", "cum", "principios", "titulares"]
+    .map((name) => catalog.plain(row[column[name]] ?? "")).join(" | ");
+  const missing = catalog.words(query).filter((word) => !visible.includes(word));
+  const parts = row[column.texto].split(" | ");
+  return [...new Set(missing.flatMap((word) =>
+    parts.filter((part) => part.includes(word)).slice(0, 1)))];
+}
+
+function registration(group) {
+  const { shared, own } = catalog.split(group);
+  const first = group[0];
+  const number = first[column.registro];
+  const has = (name) => shared.has(name);
+  const text = (name) => shared.get(name) ?? "—";
+  const expediente = first[column.cum].split("-")[0];
+  const product = shared.get("producto") || `Expediente ${expediente}`;
+
+  const node = element("li", "match");
+  node.dataset.registro = number;
+  const head = element("div", "registration");
+  const title = marked(element("h2"), product);
+  const facts = element("div", "facts");
+  if (has("principios")) {
+    facts.append(marked(element("p", "ingredients"), text("principios")));
+  }
+  if (has("forma")) {
+    facts.append(element("p", "", text("forma")));
+  }
+  if (has("titulares")) {
+    facts.append(marked(element("p", "holders", "Holder: "), text("titulares")));
+  }
+  const matched = through(first);
+  if (matched.length) {
+    facts.append(marked(element("p", "through", "Found in: "), matched.join("; ")));
+  }
+
+  const side = element("div", "side");
+  if (has("estadoregistro")) {
+    side.append(badge(text("estadoregistro"),
+      shared.get("estadoregistro") === "Vigente"));
+  }
+  if (has("registrosanitario")) {
+    side.append(marked(element("span", "number"), text("registrosanitario")));
+  }
+  const block = element("div", "presentations-block");
+  block.id = `presentations-${number}`;
+  block.hidden = true;
+  const toggle = button(
+    "button small arrow",
+    plural(group.length, "presentation", "presentations"),
+    () => open(node, block.hidden),
+  );
+  toggle.setAttribute("aria-expanded", "false");
+  toggle.setAttribute("aria-controls", block.id);
+  toggle.append(element("span", "sr-only", ` of ${product}`));
+  side.append(toggle);
+  title.addEventListener("click", () => {
+    // Selecting the name to copy it is not a click to open.
+    if (String(getSelection()) === "") {
+      open(node, block.hidden);
+    }
+  });
+
+  // A registration can have hundreds: they are made when it opens.
+  node.fill = () => {
+    const actions = element("div", "row");
+    if (has("registrosanitario")) {
+      actions.append(button("button small", "Copy registration number",
+        (one) => copy(one, text("registrosanitario"))));
+    }
+    actions.append(button("button small",
+      group.length === 1 ? "Copy CUM code" : "Copy CUM codes",
+      (one) => copy(one, group.map((row) => row[column.cum]).join("\n"))));
+    const items = element("ul", "presentations");
+    items.append(...group.map((row) => presentation(row, own)));
+    block.append(actions, items);
+    delete node.fill;
+  };
+  head.append(title, side, facts);
+  node.append(head, block);
+  return node;
+}
+
+function presentation(row, own) {
+  const node = element("li", "presentation");
+  node.dataset.cum = row[column.cum];
+  node.append(
+    marked(element("span", "cum", "CUM "), row[column.cum]),
+    badge(value(row, "estadocum"), row[column.estadocum] === "Activo"),
+    element("p", "package", value(row, "empaque")),
+  );
+  for (const name of own) {
+    node.append(marked(element("p", "own", `${LABELS[name]}: `), value(row, name)));
+  }
+  return node;
+}
+
+function open(node, wanted) {
+  if (wanted) {
+    node.fill?.();
+  }
+  node.classList.toggle("open", wanted);
+  node.querySelector(".presentations-block").hidden = !wanted;
+  node.querySelector(".arrow").setAttribute("aria-expanded", String(wanted));
+}
+
+function allOpen() {
+  return by("open-all").getAttribute("aria-pressed") === "true";
+}
+
+function setAllOpen(wanted) {
+  by("open-all").setAttribute("aria-pressed", String(wanted));
+  by("open-all").textContent = wanted ? "Close all" : "Open all";
+}
+
+function showMore() {
+  const next = found.groups.slice(shown, shown + catalog.meta.limit);
+  const nodes = next.map(registration);
+  results.append(...nodes);
+  // One result alone has nothing to compare with: show it whole.
+  if (allOpen() || found.groups.length === 1) {
+    nodes.forEach((node) => open(node, true));
+  }
+  shown += next.length;
+  more.hidden = shown >= found.groups.length;
+  return nodes;
+}
+
 function showing() {
   return shown < found.groups.length
     ? ` Showing the first ${shown} registrations.`
     : "";
 }
 
-function run(text) {
-  const query = text.trim();
-  results.replaceChildren();
-  more.hidden = true;
-  found = query ? find(query) : { presentations: 0, groups: [] };
-  shown = 0;
-  if (!query) {
-    status.textContent = "Write at least one word, such as acetaminofen.";
-  } else if (found.presentations === 0) {
-    status.textContent = `No presentation matches “${query}”.`;
-  } else {
-    showMore();
-    const verb = found.presentations === 1 ? "matches" : "match";
-    const counts = counted(found.presentations, found.groups.length);
-    status.textContent = `${counts} ${verb} “${query}”.${showing()}`;
-  }
-  status.dataset.query = text;
-  status.dataset.presentations = query ? String(found.presentations) : "";
-  status.dataset.registrations = query ? String(found.groups.length) : "";
-  const url = query ? `?q=${encodeURIComponent(query)}` : location.pathname;
-  history.replaceState(null, "", url);
+function tell(text, action, does) {
+  message.hidden = !text;
+  message.classList.toggle("bad", document.body.dataset.state === "error");
+  message.querySelector("p").textContent = text;
+  const act = message.querySelector("button");
+  act.hidden = !action;
+  act.textContent = action ?? "";
+  act.onclick = does;
 }
 
-function describe() {
-  document.getElementById("snapshot").textContent = meta.snapshot;
-  const release = document.getElementById("release");
-  release.textContent = `data-${meta.snapshot}`;
-  release.href = meta.release_url;
-  document.getElementById("attribution").textContent = meta.attribution;
-  const license = document.getElementById("license");
-  license.textContent = meta.license.id;
-  license.href = meta.license.url;
-  document.getElementById("repository").href = meta.repository;
+// Searching.
+
+function chosen() {
+  return FILTERS.flatMap((name) => [...filters[name]].map((one) => [name, one]));
+}
+
+// What the page shows, in its address. The search alone is `?q=`, as before.
+function address() {
+  const parts = query ? [["q", query]] : [];
+  parts.push(...chosen().map(([name, one]) => [NAMES[name].key, one]));
+  if (order.value && parts.length) {
+    parts.push(["order", order.value]);
+  }
+  const text = parts.map(([key, one]) => `${key}=${encodeURIComponent(one)}`);
+  return text.length ? `?${text.join("&")}` : location.pathname;
+}
+
+// Searches the words. The filters stay: they are the reader's.
+function run(text) {
+  query = text.trim();
+  matches = catalog.matching(query);
+  all = catalog.countRegistrations(matches);
+  show();
+  status.dataset.query = text;
+}
+
+// Shows the matches through the filters and the order.
+function show() {
+  const narrow = chosen().length > 0;
+  const asked = query !== "" || narrow;
+  // Grouped before the filters, so that they take presentations out and never
+  // change the order of the registrations that stay.
+  const groups = asked
+    ? catalog.grouped(matches)
+      .map((group) => catalog.filtered(group, filters))
+      .filter((group) => group.length)
+    : [];
+  found = {
+    presentations: groups.reduce((sum, group) => sum + group.length, 0),
+    groups: catalog.sorted(groups, order.value),
+  };
+  shown = 0;
+  results.replaceChildren();
+  more.hidden = true;
+  tell("");
+  if (found.groups.length) {
+    showMore();
+  }
+  status.textContent = sentence(asked, narrow);
+  if (asked && !found.groups.length) {
+    explain(narrow);
+  }
+  status.dataset.presentations = asked ? String(found.presentations) : "";
+  status.dataset.registrations = asked ? String(found.groups.length) : "";
+  by("actions").hidden = !found.groups.length;
+  by("examples").hidden = asked;
+  for (const name of FILTERS) {
+    menus[name].refresh();
+  }
+  showChosen();
+  history.replaceState(null, "", address());
+}
+
+function sentence(asked, narrow) {
+  if (!asked) {
+    return "Write at least one word, such as acetaminofen.";
+  }
+  const words = query ? ` “${query}”` : " the filters";
+  if (!found.groups.length) {
+    return `No presentation matches${words}${query && narrow ? " with these filters" : ""}.`;
+  }
+  const verb = found.presentations === 1 ? "matches" : "match";
+  const counts = counted(found.presentations, found.groups.length);
+  const out = query && narrow
+    ? `, out of ${plural(all, "registration", "registrations")} without the filters`
+    : "";
+  return `${counts} ${verb}${words}${out}.${showing()}`;
+}
+
+function explain(narrow) {
+  if (narrow && matches.length) {
+    tell(
+      `Without the filters there are ${counted(matches.length, all)}.`,
+      "Clear the filters", clearFilters,
+    );
+  } else {
+    tell(
+      "The search compares words as INVIMA writes them, in Spanish, and does " +
+      "not know synonyms: “acetaminofen” finds what “paracetamol” does not. " +
+      "Try one word, or a part of it.",
+    );
+  }
+}
+
+// Filters.
+
+function choose(name, one, wanted) {
+  filters[name][wanted ? "add" : "delete"](one);
+  show();
+}
+
+function clearFilters() {
+  for (const name of FILTERS) {
+    filters[name].clear();
+  }
+  show();
+  input.focus();
+}
+
+function showChosen() {
+  const items = chosen().map(([name, one]) => {
+    const remove = button("button small", one, () => {
+      choose(name, one, false);
+      menus[name].button.focus();
+    });
+    remove.setAttribute("aria-label", `Remove ${NAMES[name].label}: ${one}`);
+    return remove;
+  });
+  if (items.length > 1) {
+    items.push(button("button small plain", "Clear all", clearFilters));
+  }
+  by("chosen").hidden = !items.length;
+  by("chosen").replaceChildren(...items.map((item) => {
+    const node = element("li");
+    node.append(item);
+    return node;
+  }));
+}
+
+// A button that opens the values of a column, with how many registrations of
+// this search have each once the other filters are applied.
+function filterMenu(root) {
+  const name = root.dataset.filter;
+  const { label } = NAMES[name];
+  const opener = button("button arrow", label, () => {});
+  const panel = element("div", "panel");
+  panel.id = `filter-${name}`;
+  panel.hidden = true;
+  opener.setAttribute("aria-expanded", "false");
+  opener.setAttribute("aria-controls", panel.id);
+  root.append(opener, panel);
+
+  function option({ value: one, count }) {
+    const node = element("label", "option");
+    const box = element("input");
+    box.type = "checkbox";
+    box.checked = filters[name].has(one);
+    box.addEventListener("change", () => choose(name, one, box.checked));
+    node.append(box, element("span", "", one),
+      element("span", "count", count.toLocaleString("en-US")));
+    return node;
+  }
+
+  dropdown(root, () => {
+    const values = catalog.options(
+      catalog.filtered(matches, filters, name), name,
+    );
+    // A chosen value stays in reach, even if this search does not have it.
+    for (const one of filters[name]) {
+      if (!values.some((item) => item.value === one)) {
+        values.push({ value: one, count: 0 });
+      }
+    }
+    values.sort((a, b) => filters[name].has(b.value) - filters[name].has(a.value));
+    const items = element("div");
+    items.setAttribute("role", "group");
+    items.setAttribute("aria-label", label);
+    const fill = (text) => {
+      const wanted = catalog.words(text);
+      const fits = values.filter((item) => {
+        const plain = catalog.plain(item.value);
+        return wanted.every((word) => plain.includes(word));
+      });
+      items.replaceChildren(...fits.slice(0, LISTED).map(option));
+      if (!fits.length) {
+        items.append(element("p", "note", "Nothing here with that name."));
+      } else if (fits.length > LISTED) {
+        items.append(element("p", "note",
+          `${plural(fits.length - LISTED, "more", "more")}. Write to find one.`));
+      }
+    };
+    panel.replaceChildren();
+    if (values.length > SEARCHABLE) {
+      const box = element("input", "field");
+      box.type = "search";
+      box.placeholder = `Find in ${values.length.toLocaleString("en-US")}`;
+      box.setAttribute("aria-label", `Find: ${label}`);
+      box.addEventListener("input", () => fill(box.value));
+      panel.append(box);
+    }
+    panel.append(items);
+    fill("");
+  });
+
+  return {
+    button: opener,
+    refresh() {
+      const count = filters[name].size;
+      opener.textContent = count ? `${label} (${count})` : label;
+      opener.classList.toggle("used", count > 0);
+    },
+  };
+}
+
+// Suggestions: a list under the search box, as you type.
+
+let active = -1;
+
+function closeSuggestions() {
+  list.hidden = true;
+  active = -1;
+  input.setAttribute("aria-expanded", "false");
+  input.removeAttribute("aria-activedescendant");
+}
+
+function suggest() {
+  const items = catalog.suggestions(input.value);
+  closeSuggestions();
+  list.replaceChildren(...items.map((item, index) => {
+    const node = element("li", "option");
+    node.id = `suggestion-${index}`;
+    node.setAttribute("role", "option");
+    node.setAttribute("aria-selected", "false");
+    node.dataset.text = item.text;
+    node.append(element("span", "kind", item.kind), element("span", "", item.text));
+    return node;
+  }));
+  list.hidden = !items.length;
+  input.setAttribute("aria-expanded", String(items.length > 0));
+}
+
+function move(step) {
+  const items = [...list.children];
+  // One place more than the list: the text as it was written.
+  active = (active + 1 + step + items.length + 1) % (items.length + 1) - 1;
+  items.forEach((item, index) => {
+    item.setAttribute("aria-selected", String(index === active));
+  });
+  if (active < 0) {
+    input.removeAttribute("aria-activedescendant");
+  } else {
+    input.setAttribute("aria-activedescendant", items[active].id);
+    items[active].scrollIntoView?.({ block: "nearest" });
+  }
+}
+
+function search(text) {
+  clearTimeout(timer);
+  input.value = text;
+  closeSuggestions();
+  if (document.body.dataset.state === "ready") {
+    run(text);
+  }
 }
 
 form.addEventListener("submit", (event) => {
   event.preventDefault();
-  clearTimeout(timer);
-  run(input.value);
+  const picked = active < 0 ? null : list.children[active];
+  search(picked ? picked.dataset.text : input.value);
 });
 input.addEventListener("input", () => {
+  if (document.body.dataset.state !== "ready") {
+    return; // it is searched when the data arrives
+  }
+  suggest();
   clearTimeout(timer);
   timer = setTimeout(() => run(input.value), 250);
 });
+input.addEventListener("keydown", (event) => {
+  if (list.hidden) {
+    return;
+  }
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    move(event.key === "ArrowDown" ? 1 : -1);
+  } else if (event.key === "Escape") {
+    event.preventDefault();
+    closeSuggestions();
+  }
+});
+input.addEventListener("blur", closeSuggestions);
+// The list must not take the focus from the box, or it would close first.
+list.addEventListener("pointerdown", (event) => event.preventDefault());
+list.addEventListener("click", (event) => {
+  const item = event.target.closest("[role=option]");
+  if (item) {
+    search(item.dataset.text);
+  }
+});
+for (const example of by("examples").querySelectorAll("button")) {
+  example.addEventListener("click", () => search(example.textContent));
+}
+
+// The rest of the controls.
+
+order.addEventListener("change", show);
 more.addEventListener("click", () => {
-  showMore();
+  const [next] = showMore();
   status.textContent = status.textContent.replace(
     / Showing the first \d+ registrations\./,
     showing(),
   );
+  // The button may be gone: go on from the first of the new results.
+  next.querySelector(".arrow").focus();
+});
+by("open-all").addEventListener("click", () => {
+  setAllOpen(!allOpen());
+  for (const node of results.children) {
+    open(node, allOpen());
+  }
+  say(allOpen() ? "All open" : "All closed");
+});
+by("copy-link").addEventListener("click", (event) => {
+  copy(event.currentTarget, location.href);
 });
 
-try {
-  await load();
-  describe();
-  input.disabled = false;
-  button.disabled = false;
-  status.textContent = `${counted(rows.length, meta.registrations)} loaded.`;
-  document.body.dataset.state = "ready";
-  const asked = new URLSearchParams(location.search).get("q");
-  if (asked) {
-    input.value = asked;
-    run(asked);
-  }
-  input.focus();
-} catch (error) {
-  status.textContent = `The catalog could not be loaded: ${error.message}`;
-  document.body.dataset.state = "error";
+function describe() {
+  const { meta } = catalog;
+  by("snapshot").textContent = meta.snapshot;
+  by("release").textContent = `data-${meta.snapshot}`;
+  by("release").href = meta.release_url;
+  by("attribution").textContent = meta.attribution;
+  by("license").textContent = meta.license.id;
+  by("license").href = meta.license.url;
+  by("repository").href = meta.repository;
 }
+
+// What the address asks for, before the data arrives.
+function read() {
+  const asked = new URLSearchParams(location.search);
+  if (asked.get("q")) {
+    input.value = asked.get("q");
+  }
+  for (const name of FILTERS) {
+    asked.getAll(NAMES[name].key).forEach((one) => filters[name].add(one));
+  }
+  order.value = asked.get("order") ?? "";
+  if (order.selectedIndex < 0) {
+    order.value = "";
+  }
+}
+
+async function start() {
+  const progress = by("progress");
+  document.body.dataset.state = "loading";
+  progress.hidden = false;
+  tell("");
+  status.textContent = "Loading the catalog…";
+  try {
+    await catalog.load((part) => {
+      if (part === null) {
+        progress.removeAttribute("value");
+      } else {
+        progress.value = part;
+      }
+    });
+  } catch (error) {
+    document.body.dataset.state = "error";
+    progress.hidden = true;
+    status.textContent = `The catalog could not be loaded: ${error.message}`;
+    tell("Check your connection and try again.", "Try again", start);
+    return;
+  }
+  describe();
+  progress.hidden = true;
+  by("tools").hidden = false;
+  matches = catalog.matching("");
+  all = catalog.countRegistrations(matches);
+  status.textContent =
+    `${counted(catalog.rows.length, catalog.meta.registrations)} loaded.`;
+  document.body.dataset.state = "ready";
+  if (input.value || chosen().length) {
+    run(input.value);
+  }
+  if (document.activeElement === document.body) {
+    input.focus({ preventScroll: true });
+  }
+}
+
+for (const root of document.querySelectorAll("[data-filter]")) {
+  menus[root.dataset.filter] = filterMenu(root);
+}
+read();
+await start();
